@@ -1,0 +1,36 @@
+{
+  "name": "swayam_plus",
+  "version": "1.0.0",
+  "description": "SWAYAM Plus Test Automation Framework (Playwright + TypeScript)",
+  "main": "index.js",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "auth:setup": "playwright test --project=setup",
+    "test:smoke": "playwright test --project=smoke",
+    "test:api": "playwright test --project=api",
+    "test:regression": "playwright test --project=regression-ui",
+    "test:e2e": "playwright test --project=e2e",
+    "test:analysis": "playwright test --project=analysis",
+    "test:all": "npm run test:api && npm run test:smoke && npm run test:regression && npm run test:e2e",
+    "report": "playwright show-report playwright-report",
+    "report:custom": "node -e \"console.log('Open reports/swayam-summary-latest.html')\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Vetrivelneekan/swayam_plus_automation.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Vetrivelneekan/swayam_plus_automation/issues"
+  },
+  "homepage": "https://github.com/Vetrivelneekan/swayam_plus_automation#readme",
+  "devDependencies": {
+    "@faker-js/faker": "^10.6.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "dotenv": "^18.0.10",
+    "otpauth": "^9.6.0",
+    "typescript": "^7.1.2"
+  }
+}

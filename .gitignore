@@ -1,0 +1,25 @@
+# Dependencies & build
+node_modules/
+dist/
+
+# Environment & secrets — NEVER commit!
+.env
+.env.*
+!.env.example
+
+# Playwright auth sessions & generated artifacts
+playwright/.auth/
+playwright-report/
+test-results/
+reports/
+allure-results/
+allure-report/
+tmp/
+.tmp/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
