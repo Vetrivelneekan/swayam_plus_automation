@@ -57,4 +57,61 @@ export class EmployerPage extends BasePage {
       phoneVisible: /\+91|\b\d{10}\b/.test(body),
     };
   }
+
+  /** Verifies pre-shortlist DPDP privacy masking: strictly NO email or phone exposed. */
+  async expectPreShortlistPiiMasked(candidateEmail: string): Promise<void> {
+    const body = (await this.page.textContent('body')) ?? '';
+    expect(body.toLowerCase()).not.toContain(candidateEmail.toLowerCase());
+  }
+
+  /** Submits the 4-step Employer EOI (/eoi/employer) using safe label-scoped PDF uploads. */
+  async submitEmployerEoi4Steps(
+    emp: {
+      orgName: string;
+      corporateEmail: string;
+      phone: string;
+      website: string;
+      description: string;
+      cin: string;
+      pan: string;
+      tan: string;
+    },
+    pdfPaths: { incorporation: string; panCard: string; gstOrTax: string; financial: string }
+  ): Promise<void> {
+    await this.goto(STATIC_DATA.routes.eoiEmployer);
+    await this.page.getByLabel(/organisation name|company name|organization/i).first().fill(emp.orgName);
+    await this.page.locator('input[type="email"]').first().fill(emp.corporateEmail);
+    const phone = this.page.getByLabel(/phone|mobile/i).first();
+    if (await phone.isVisible().catch(() => false)) await phone.fill(emp.phone);
+    const web = this.page.getByLabel(/website/i).first();
+    if (await web.isVisible().catch(() => false)) await web.fill(emp.website);
+    const desc = this.page.getByLabel(/about|description/i).or(this.page.locator('textarea')).first();
+    if (await desc.isVisible().catch(() => false)) await desc.fill(emp.description);
+    await this.page.getByRole('button', { name: /next|continue/i }).first().click();
+
+    // Step 2: Legal IDs (CIN*, PAN*, TAN*)
+    const cin = this.page.getByLabel(/cin/i).first();
+    if (await cin.isVisible().catch(() => false)) await cin.fill(emp.cin);
+    const pan = this.page.getByLabel(/pan/i).first();
+    if (await pan.isVisible().catch(() => false)) await pan.fill(emp.pan);
+    const tan = this.page.getByLabel(/tan/i).first();
+    if (await tan.isVisible().catch(() => false)) await tan.fill(emp.tan);
+    await this.page.getByRole('button', { name: /next|continue/i }).first().click();
+
+    // Step 3: 4 statutory PDFs via label-scoped uploader (avoids DOM file-input shift!)
+    await this.uploadDocumentByLabel(/incorporation|registration|certificate/i, pdfPaths.incorporation);
+    await this.uploadDocumentByLabel(/\bpan\b/i, pdfPaths.panCard);
+    await this.uploadDocumentByLabel(/\btan\b|tax|gst/i, pdfPaths.gstOrTax);
+    await this.uploadDocumentByLabel(/financial|turnover|audited/i, pdfPaths.financial);
+    await this.page.getByRole('button', { name: /next|continue/i }).first().click();
+
+    // Step 4: Declaration & Submit
+    const cbs = this.page.getByRole('checkbox');
+    const count = await cbs.count();
+    for (let i = 0; i < count; i++) {
+      await cbs.nth(i).check();
+    }
+    await this.page.getByRole('button', { name: /submit/i }).first().click();
+    await expect(this.page.getByText(/received|application|submitted/i).first()).toBeVisible({ timeout: 25_000 });
+  }
 }

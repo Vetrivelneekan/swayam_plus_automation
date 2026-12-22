@@ -80,4 +80,86 @@ export class AdminPage extends BasePage {
     await expect(row).toBeVisible();
     await expect(row.getByText(/published/i).first()).toBeVisible();
   }
+
+  /** Unlocks all 3 Course editing switches on /admin/partners/<slug>?tab=config (KT Section 03). */
+  async unlockPartnerCourseEditPermissions(partnerSlug: string): Promise<void> {
+    await this.openPartnerConfig(partnerSlug);
+    const switches = this.page.getByRole('switch');
+    const count = await switches.count();
+    for (let i = 0; i < count; i++) {
+      const sw = switches.nth(i);
+      const label = (await sw.getAttribute('aria-label')) ?? '';
+      if (/delivery|assessment|curriculum/i.test(label)) {
+        await this.setSwitch(sw, true);
+      }
+    }
+  }
+
+  /** Approves a pending Partner EOI inside /admin/partner-applications. */
+  async approvePartnerEoi(orgName: string): Promise<void> {
+    await this.goto(STATIC_DATA.routes.adminPartnerApps);
+    const row = this.page.locator('tr, article, div').filter({ hasText: orgName }).first();
+    await expect(row).toBeVisible();
+    await row.getByRole('link', { name: /review|view|open/i }).or(row).first().click();
+    await this.page.getByRole('button', { name: /approve eoi|approve/i }).first().click();
+    const dlg = this.page.getByRole('dialog');
+    if (await dlg.isVisible().catch(() => false)) {
+      await dlg.getByRole('button', { name: /approve|confirm/i }).first().click();
+    }
+    await expect(this.page.getByText(/awaiting diligence|approved/i).first()).toBeVisible({ timeout: 15_000 });
+  }
+
+  /** Approves Partner Due Diligence, records signed MOU PDF (1–10 yr), and onboards Partner. */
+  async approveDdRecordMouAndOnboard(orgName: string, mouPdfPath: string): Promise<void> {
+    await this.goto(STATIC_DATA.routes.adminPartnerApps);
+    const row = this.page.locator('tr, article, div').filter({ hasText: orgName }).first();
+    await expect(row).toBeVisible();
+    await row.click();
+
+    await this.page.getByRole('button', { name: /approve.*company|approve diligence|approve/i }).first().click();
+    const mouBtn = this.page.getByRole('button', { name: /record.*mou|upload.*mou/i }).first();
+    await expect(mouBtn).toBeVisible({ timeout: 15_000 });
+    await mouBtn.click();
+
+    const fileInput = this.page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles(mouPdfPath);
+    await this.page.getByRole('button', { name: /save|record|submit/i }).first().click();
+
+    const onboardBtn = this.page.getByRole('button', { name: /onboard partner/i }).first();
+    if (await onboardBtn.isVisible().catch(() => false)) {
+      await onboardBtn.click();
+    }
+    await expect(this.page.getByText(/onboarded|workspace|active/i).first()).toBeVisible({ timeout: 20_000 });
+  }
+
+  /** 1-click Nodal Agency activation (NO confirm modal, 0 emails — KT Section 04). */
+  async activateAgencyOneClick(agencyName: string): Promise<void> {
+    await this.openAgencies();
+    const row = this.page.locator('tr, article, div').filter({ hasText: agencyName }).first();
+    await expect(row).toBeVisible();
+    await row.click();
+    await this.page.getByRole('button', { name: /activate agency/i }).first().click();
+    await expect(this.page.getByText(/\bactive\b/i).first()).toBeVisible({ timeout: 15_000 });
+  }
+
+  /** Adds a PIC Committee Reviewer inside /admin/pic (0 welcome email — KT Section 05). */
+  async createPicMember(email: string, name?: string): Promise<void> {
+    await this.openPicCommittee();
+    await this.page.getByRole('button', { name: /add pic|new pic/i }).first().click();
+    await expect(this.page.getByRole('dialog')).toBeVisible();
+    await this.page.getByLabel(/email/i).first().fill(email);
+    if (name) {
+      const nameInput = this.page.getByLabel(/name/i).first();
+      if (await nameInput.isVisible().catch(() => false)) await nameInput.fill(name);
+    }
+    await this.page.getByRole('button', { name: /add|create|save/i }).first().click();
+    await expect(this.page.getByText(email).first()).toBeVisible({ timeout: 15_000 });
+  }
+
+  /** Enables Employer Talent Search override on /admin/internships/employers/<slug>. */
+  async setEmployerTalentSearch(employerSlug: string, option: 'On' | 'Off' | 'Default'): Promise<void> {
+    await this.goto(`/admin/internships/employers/${encodeURIComponent(employerSlug)}`);
+    const combo = this.page.getByRole('combobox').first();
+    await this.selectComboboxOption(combo, new RegExp(`^${option}`, 'i'));
+  }
 }

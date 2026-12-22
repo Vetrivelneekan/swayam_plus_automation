@@ -113,4 +113,68 @@ export class DashboardPage extends BasePage {
     await expect(row).toBeVisible();
     await expect(row.getByText(status).first()).toBeVisible();
   }
+
+  /**
+   * Completes the mandatory 3-step Internship Profile wizard (KT Guide Section 02):
+   * Step 1: About you (Headline*, Available from*)
+   * Step 2: Where & how (Work types*, Cities*)
+   * Step 3: Résumé PDF (≤5 MB)* + min 1 Skill*
+   */
+  async completeInternshipProfileWizard(resumePdfPath: string): Promise<void> {
+    await this.openInternshipsTracker();
+
+    const startBtn = this.page
+      .getByRole('button', { name: /set up|get started|start|turn on|create profile|complete profile/i })
+      .or(this.page.getByRole('link', { name: /set up|get started|start|complete profile/i }))
+      .first();
+
+    if (!(await startBtn.isVisible().catch(() => false))) {
+      // Already configured for static learner accounts
+      return;
+    }
+    await startBtn.click();
+
+    // Step 1: About you
+    const headline = this.page.getByLabel(/headline/i).or(this.page.getByPlaceholder(/headline|aspire|student/i)).first();
+    if (await headline.isVisible().catch(() => false)) {
+      await headline.fill('Final-year engineering learner testing SWAYAM Plus automation');
+    }
+    const availFrom = this.page.locator('input[type="date"]').first();
+    if (await availFrom.isVisible().catch(() => false)) {
+      await availFrom.fill('2027-01-10');
+    }
+    const next1 = this.page.getByRole('button', { name: /continue|next/i }).first();
+    if (await next1.isVisible().catch(() => false)) await next1.click();
+
+    // Step 2: Where & how
+    const anyWork = this.page.getByRole('button', { name: /any|remote/i }).or(
+      this.page.getByRole('checkbox', { name: /any|remote/i })
+    ).first();
+    if (await anyWork.isVisible().catch(() => false)) await anyWork.click();
+    const anyCity = this.page.getByRole('button', { name: /any city|anywhere|any location/i }).or(
+      this.page.getByRole('checkbox', { name: /any/i })
+    ).first();
+    if (await anyCity.isVisible().catch(() => false)) {
+      await anyCity.click().catch(() => {});
+    }
+    const next2 = this.page.getByRole('button', { name: /continue|next/i }).first();
+    if (await next2.isVisible().catch(() => false)) await next2.click();
+
+    // Step 3: Résumé PDF + ≥1 Skill
+    const fileInput = this.page.locator('input[type="file"]').first();
+    if ((await fileInput.count()) > 0) {
+      await fileInput.setInputFiles(resumePdfPath);
+    }
+    const skillInput = this.page.getByPlaceholder(/skill|search skill/i).or(
+      this.page.getByRole('combobox', { name: /skill/i })
+    ).first();
+    if (await skillInput.isVisible().catch(() => false)) {
+      await skillInput.fill('Python');
+      const opt = this.page.getByRole('option', { name: /python/i }).first();
+      if (await opt.isVisible().catch(() => false)) await opt.click();
+    }
+
+    const saveBtn = this.page.getByRole('button', { name: /save|finish|complete|done/i }).first();
+    if (await saveBtn.isVisible().catch(() => false)) await saveBtn.click();
+  }
 }

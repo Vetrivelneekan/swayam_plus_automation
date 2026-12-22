@@ -5,52 +5,61 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Interactive Single-Browser Radio-Checklist Runner for SWAYAM Plus.
- * Eliminates flickering parallel headless browsers:
- * - Runs 1 sequential worker (no browser spam)
- * - Optional headed watch mode with slowMo (default 350ms)
- * - Streams live (◎) -> (●) / (✖) radio checkmarks per test.step
- * - Auto-opens reports/swayam-summary-latest.html when done
- *
- * Usage:
- *   npm run run:swayam
- *   npm run run:swayam -- --suite=smoke --headed --slowmo=350
- *   npm run run:swayam -- --suite=course --headed
- *   npm run run:swayam -- --suite=internship --headed
- *   npm run run:swayam -- --suite=master --headed
- *   npm run run:swayam -- --suite=api --headless
+ * Interactive Single-Browser Radio-Checklist Runner for SWAYAM Plus Preprod
+ * Covers every section (01–11) of SWAYAM_Plus_Preprod_KT_Guide.pdf:
+ * - Runs 1 sequential worker in 1 calm browser window (no flickering browser spam!)
+ * - Supports headed watch mode (slowMo=350ms default) or headless
+ * - Streams live (◎) -> (●) DONE / (✖) FAIL radio checkmarks per test.step
+ * - Tracks all accounts & entities in RunState & auto-opens HTML report at end
  */
 
 const SUITES = {
   smoke: {
-    label: 'Learner Smoke & Sanity (Fresh OTP -> Profile -> Search -> Free Enroll -> Partner Redirect)',
+    label: '01-02 · Learner Smoke & Sanity (Fresh OTP -> Validations -> Profile -> Search -> Free Enroll -> ICC CTA)',
     args: ['playwright', 'test', '--project=smoke', '--workers=1', '--retries=0'],
   },
+  icc: {
+    label: '11 · ICC Partner LMS + SWAYAM Plus SSO / Webhooks Verification (Unattended)',
+    args: ['playwright', 'test', 'tests/ui/e2e/icc-sso-integration.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
+  },
   course: {
-    label: 'Full Partner -> Course -> PIC -> Admin -> Learner Live Catalog Cycle',
+    label: '03-05 · Partner -> PIC -> Admin -> Live Frontend Course Cycle (Static + 2FA)',
     args: ['playwright', 'test', 'tests/ui/e2e/course-approval-workflow.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
   },
   internship: {
-    label: 'Full Employer -> Internship -> Admin -> Learner -> Shortlist/Offer Cycle',
+    label: '06 · Employer -> Admin -> Learner -> Talent Search Cycle (Static + 2FA)',
     args: ['playwright', 'test', 'tests/ui/e2e/internship-hiring-workflow.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
   },
+  freshCourse: {
+    label: '03 · FRESH Partner EOI -> Admin Approve -> Mailpit DD Link Cycle (Creates Org!)',
+    args: ['playwright', 'test', 'tests/ui/e2e/full-fresh-course-cycle.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
+    extraEnv: { RUN_FRESH_ONBOARDING: 'true' },
+  },
+  freshInternship: {
+    label: '06 · FRESH Employer 4-PDF EOI -> Mailpit Receipt Cycle (Creates Org!)',
+    args: ['playwright', 'test', 'tests/ui/e2e/full-fresh-internship-cycle.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
+    extraEnv: { RUN_FRESH_ONBOARDING: 'true' },
+  },
   master: {
-    label: 'Master Suite (API + Learner Smoke + Course E2E + Internship E2E)',
+    label: 'Master Unattended Suite (API + Learner Smoke + ICC SSO + Public Route Audit)',
     args: [
       'playwright', 'test',
+      '--project=smoke',
+      '--project=e2e',
+      '--project=analysis',
       'tests/api/smoke/health.api.spec.ts',
       'tests/ui/learner/smoke.spec.ts',
-      'tests/ui/e2e/course-approval-workflow.spec.ts',
-      'tests/ui/e2e/internship-hiring-workflow.spec.ts',
+      'tests/ui/e2e/icc-sso-integration.spec.ts',
+      'tests/analysis/route-audit.spec.ts',
       '--workers=1', '--retries=0',
     ],
   },
   static: {
-    label: 'Static Accounts Auth Setup (Prompts for 2FA Authenticator OTPs)',
+    label: 'Static Accounts Auth Setup (Prompts for Authenticator 2FA OTPs)',
     args: ['playwright', 'test', '--project=setup', '--workers=1', '--retries=0'],
   },
   api: {
-    label: 'API Health & Auth Boundary Suite',
+    label: '08 · API Health & Auth Boundary Suite',
     args: ['playwright', 'test', '--project=api', '--workers=1', '--retries=0'],
   },
 };
@@ -86,13 +95,13 @@ async function main() {
 
   if (!suiteKey || !SUITES[suiteKey]) {
     if (!input.isTTY) {
-      suiteKey = 'smoke';
+      suiteKey = 'master';
     } else {
       const rl = readline.createInterface({ input, output });
       try {
-        console.log('\n====================================================================');
-        console.log('  SWAYAM Plus Preprod — Interactive Playwright Checklist Runner');
-        console.log('====================================================================');
+        console.log('\n============================================================================');
+        console.log('  SWAYAM Plus Preprod — KT Guide Complete Checklist Runner (Playwright TS)');
+        console.log('============================================================================');
         const keys = Object.keys(SUITES);
         keys.forEach((k, i) => {
           console.log(`  (${i + 1}) ${SUITES[k].label}`);
@@ -126,7 +135,6 @@ async function main() {
   if (headless === null) headless = false;
   if (slowMo === null) slowMo = headless ? 0 : 350;
 
-  // Reset per-run state ledger so this run records its own fresh & reused accounts/entities
   const reportsDir = path.resolve(process.cwd(), 'reports');
   fs.mkdirSync(reportsDir, { recursive: true });
   const runId = `run-${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(2, 14)}`;
@@ -138,6 +146,7 @@ async function main() {
 
   const env = {
     ...process.env,
+    ...(SUITES[suiteKey].extraEnv ?? {}),
     PW_RUN_ID: runId,
     PW_SUITE_LABEL: SUITES[suiteKey].label,
     LIVE_CHECKLIST: 'true',
@@ -152,7 +161,7 @@ async function main() {
   console.log(`Mode: ${headless ? 'Headless' : `Headed (slowMo=${slowMo}ms)`} | Workers: 1 | Retries: 0\n`);
 
   const pwCli = path.resolve(process.cwd(), 'node_modules', '@playwright', 'test', 'cli.js');
-  const pwArgs = SUITES[suiteKey].args.slice(1); // drop leading 'playwright'
+  const pwArgs = SUITES[suiteKey].args.slice(1);
   const child = spawn(process.execPath, [pwCli, ...pwArgs], {
     env,
     stdio: 'inherit',

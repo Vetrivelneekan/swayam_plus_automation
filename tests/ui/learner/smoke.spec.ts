@@ -53,6 +53,7 @@ test.describe('Learner Smoke & Sanity @smoke', () => {
   });
 
   test('[REQ-SMK-003] Fresh Learner signup, onboarding validations, search, and free course enroll @smoke', async ({
+    page,
     loginPage,
     mailpitApi,
     dashboardPage,
@@ -120,6 +121,17 @@ test.describe('Learner Smoke & Sanity @smoke', () => {
         title: 'ICC Action Dynamics CTA',
         url: `${Env.baseUrl}/courses/icc-action-dynamics`,
         status: ctaMode === 'native' ? 'IN-PORTAL REGISTER OPEN' : 'GO TO COURSE REDIRECT',
+      });
+    });
+
+    await test.step(`7. Verify published internship "${Env.liveInternshipTitle}" is listed live on /internships`, async () => {
+      await dashboardPage.goto('/internships');
+      await expect(page.getByText(new RegExp(Env.liveInternshipTitle, 'i')).first()).toBeVisible();
+      RunState.recordEntity({
+        kind: 'internship',
+        title: Env.liveInternshipTitle,
+        url: `${Env.baseUrl}/internships`,
+        status: 'LIVE ON FRONTEND',
       });
     });
   });
