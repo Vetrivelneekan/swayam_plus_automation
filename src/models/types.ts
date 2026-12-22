@@ -75,6 +75,13 @@ export interface MailpitMessageDetail {
   Created: string;
 }
 
+export interface StepRecord {
+  title: string;
+  status: 'passed' | 'failed' | 'skipped';
+  durationMs: number;
+  error?: string;
+}
+
 export interface CustomTestRecord {
   id: string;
   title: string;
@@ -87,4 +94,31 @@ export interface CustomTestRecord {
   error?: string;
   screenshots: string[];
   requirementIds: string[];
+  steps: StepRecord[];
+}
+
+export interface RunAccountEntry {
+  role: UserRole;
+  email: string;
+  mode: 'fresh' | 'static';
+  slug?: string;
+  createdAt: string;
+  notes?: string;
+}
+
+export interface RunEntityEntry {
+  kind: 'course' | 'proposal' | 'internship' | 'agency' | 'application' | 'redirect';
+  title: string;
+  slugOrId?: string;
+  url?: string;
+  status?: string;
+  recordedAt: string;
+}
+
+export interface RunStateData {
+  runId: string;
+  startedAt: string;
+  suite: string;
+  accounts: RunAccountEntry[];
+  entities: RunEntityEntry[];
 }

@@ -6,8 +6,13 @@ Scalable, layered UI & API automation framework built per the **Swayam Plus – 
 
 | Command | Purpose |
 |---|---|
-| `npm run test:smoke` | **Learner Smoke & Sanity:** public site & ICC course checks, login email validation, **brand-new Learner signup via Mailpit OTP**, onboarding validations, profile fill, catalog search & free course enrollment + custom HTML/JSON report |
-| `npm run test:e2e` | **Full E2E Sequential Workflows:** Course approval/publish visibility (`Partner → PIC → Admin → Live /catalog`) and Employer internship hiring cycle (`Listing → Admin Publish → Learner Apply → Shortlist → PII → Offer → Talent Search`) |
+| `npm run run:swayam` | **Interactive Radio-Checklist Runner (Recommended):** single calm browser window (`workers: 1`, `slowMo: 350ms`), live `(◎) → (●) DONE / (✖) FAIL` radio steps in terminal, interactive 2FA prompts, tracks accounts/entities in `RunState`, auto-opens HTML report! |
+| `npm run run:smoke:watch` | Watch **Learner Smoke & Sanity** step-by-step in 1 visible browser (`slowMo=350ms`) |
+| `npm run run:course:watch` | Watch **Partner → Course → PIC → Admin → Live Frontend** cycle in 1 browser |
+| `npm run run:internship:watch` | Watch **Employer → Internship → Admin → Learner → Offer** cycle in 1 browser |
+| `npm run run:master:watch` | Watch **Master Suite** sequentially in 1 browser |
+| `npm run test:smoke` | Headless/CI Learner Smoke & Sanity suite |
+| `npm run test:e2e` | Headless/CI E2E sequential workflows |
 | `npm run test:api` | Service-level API smoke & auth boundary tests (`partner`, `admin`, `learner`, `health`) |
 | `npm run test:regression` | Role-level UI suites (`learner`, `partner`, `admin`, `nodal`, `pic`, `employer`) |
 | `npm run auth:setup` | Authenticates static role accounts once & stores `playwright/.auth/<role>.json` |

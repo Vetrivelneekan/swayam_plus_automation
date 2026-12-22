@@ -9,8 +9,10 @@ const isCI = Boolean(process.env.CI);
 const workers = Number(process.env.WORKERS ?? (isCI ? 2 : 1));
 const retries = Number(process.env.RETRIES ?? (isCI ? 2 : 1));
 const headless = (process.env.HEADLESS ?? 'true').toLowerCase() !== 'false';
+const slowMo = Number(process.env.PW_SLOW_MO ?? '0');
 const timeout = Number(process.env.DEFAULT_TIMEOUT_MS ?? 45_000);
 const expectTimeout = Number(process.env.EXPECT_TIMEOUT_MS ?? 15_000);
+const liveChecklist = (process.env.LIVE_CHECKLIST ?? 'true').toLowerCase() !== 'false';
 
 export default defineConfig({
   testDir: './tests',
@@ -22,15 +24,21 @@ export default defineConfig({
   expect: {
     timeout: expectTimeout,
   },
-  reporter: [
-    ['list'],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
-    ['./src/utils/CustomReporter.ts', { outputDir: 'reports' }],
-  ],
+  reporter: liveChecklist
+    ? [
+        ['./src/utils/CustomReporter.ts', { outputDir: 'reports' }],
+        ['html', { outputFolder: 'playwright-report', open: 'never' }],
+      ]
+    : [
+        ['list'],
+        ['html', { outputFolder: 'playwright-report', open: 'never' }],
+        ['./src/utils/CustomReporter.ts', { outputDir: 'reports' }],
+      ],
   use: {
     baseURL,
     headless,
-    // Use 1920x1080 so long role navbars (Payments, Integration, Agency Portal) never occlude behind Search.
+    launchOptions: slowMo > 0 ? { slowMo } : undefined,
+    // 1920x1080 prevents navbar Search from occluding Payments, Integration, or Agency Portal links.
     viewport: { width: 1920, height: 1080 },
     ignoreHTTPSErrors: true,
     actionTimeout: 15_000,
@@ -44,6 +52,8 @@ export default defineConfig({
     {
       name: 'setup',
       testMatch: /tests\/setup\/.*\.setup\.ts/,
+      workers: 1,
+      timeout: 180_000,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 } },
     },
     {

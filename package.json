@@ -5,6 +5,11 @@
   "main": "index.js",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "run:swayam": "node scripts/run-checklist.mjs",
+    "run:smoke:watch": "node scripts/run-checklist.mjs --suite=smoke --headed --slowmo=350",
+    "run:course:watch": "node scripts/run-checklist.mjs --suite=course --headed --slowmo=350",
+    "run:internship:watch": "node scripts/run-checklist.mjs --suite=internship --headed --slowmo=350",
+    "run:master:watch": "node scripts/run-checklist.mjs --suite=master --headed --slowmo=350",
     "auth:setup": "playwright test --project=setup",
     "test:smoke": "playwright test --project=smoke",
     "test:api": "playwright test --project=api",
