@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import type { InternshipListingData } from '@models/types';
 import { STATIC_DATA } from '@data/staticData';
 import { BasePage } from './BasePage';
 
@@ -27,13 +28,152 @@ export class EmployerPage extends BasePage {
     await expect(this.page).toHaveURL(/\/employer\/talent-search/);
   }
 
+  /** Creates & submits a 5-section Internship listing from /employer/listings/new (KT Sec 06). */
+  async createAndSubmitListing(listing: InternshipListingData): Promise<void> {
+    await this.openNewListing();
+
+    const title = this.page.locator('input[name="title"]').first();
+    await expect(title).toBeVisible({ timeout: 15_000 });
+    await title.fill(listing.title);
+
+    await this.page.locator('textarea[name="summary"]').first().fill(listing.description);
+    await this.page
+      .locator('textarea[name="responsibilities"]')
+      .first()
+      .fill('Execute automated quality checks and test scenarios\nCollaborate with engineering mentors on QA workflows');
+
+    // Years of study chips
+    for (const yr of ['3rd Year', '4th Year', 'Recent Graduates']) {
+      const btn = this.page.locator('main').getByRole('button', { name: yr, exact: true }).first();
+      if (await btn.isVisible().catch(() => false)) await btn.click();
+    }
+
+    // Skills combobox (multi-select popover)
+    const skillsCombo = this.page
+      .locator('main')
+      .getByRole('combobox')
+      .filter({ hasText: /choose skills/i })
+      .first();
+    if (await skillsCombo.isVisible().catch(() => false)) {
+      await skillsCombo.click();
+      for (const sk of listing.skills) {
+        const opt = this.page.getByRole('option', { name: new RegExp(`^${sk}$`, 'i') }).first();
+        if (await opt.isVisible().catch(() => false)) await opt.click();
+      }
+      await this.page.keyboard.press('Escape');
+    }
+
+    // Work mode: Remote auto-disables State & City!
+    const workModeCombo = this.page
+      .locator('main')
+      .getByRole('combobox')
+      .filter({ hasText: /on-site|remote|hybrid/i })
+      .first();
+    if (await workModeCombo.isVisible().catch(() => false)) {
+      await this.selectComboboxOption(workModeCombo, new RegExp(`^${listing.workMode}$`, 'i'));
+    }
+
+    // Duration months
+    const durationCombo = this.page
+      .locator('main')
+      .getByRole('combobox')
+      .filter({ hasText: /choose months/i })
+      .first();
+    if (await durationCombo.isVisible().catch(() => false)) {
+      await this.selectComboboxOption(durationCombo, new RegExp(`^${listing.durationMonths}\\s*months?`, 'i'));
+    }
+
+    await this.page.locator('input[name="weeklyHours"]').first().fill('40');
+    await this.page.locator('input[name="openings"]').first().fill(String(listing.openings));
+    await this.page.locator('input[name="stipendInr"]').first().fill(String(listing.stipendMonthly));
+    await this.page.locator('input[name="closingDate"]').first().fill('2027-06-30');
+
+    // Full-time offer after internship
+    const ppoCombo = this.page
+      .locator('main')
+      .getByRole('combobox')
+      .filter({ hasText: /choose…/i })
+      .first();
+    if (await ppoCombo.isVisible().catch(() => false)) {
+      await this.selectComboboxOption(ppoCombo, /possible|available/i);
+    }
+
+    // Selection process: Activities* requires at least one activity + days (1 to 59)
+    const interviewRow = this.page.locator('main div, main label').filter({ hasText: /1st round of interview/i }).last();
+    const interviewCb = interviewRow.getByRole('checkbox').first();
+    if (await interviewCb.isVisible().catch(() => false)) {
+      const checked = (await interviewCb.getAttribute('aria-checked')) === 'true' || (await interviewCb.isChecked().catch(() => false));
+      if (!checked) await interviewCb.click();
+    }
+    const interviewDays = this.page.locator('input[name="selection.INTERVIEW_1.days"]').first();
+    if (await interviewDays.isVisible().catch(() => false)) await interviewDays.fill('5');
+
+    await this.page.locator('input[name="selectionDays"]').first().fill('14');
+    await this.page
+      .locator('textarea[name="selectionProcess"]')
+      .first()
+      .fill('Technical assignment review followed by 1 virtual engineering interview.');
+
+    await this.page.getByRole('button', { name: /save and submit for review/i }).first().click();
+    await expect(this.page.getByText(/in review|submitted/i).first()).toBeVisible({ timeout: 20_000 });
+  }
+
+  /** Opens a specific listing's applicant detail view from /employer/listings. */
+  async openListingApplicant(listingTitle: string, candidateNameOrEmail = ''): Promise<void> {
+    await this.goto('/employer/listings');
+    const listingLink = this.page
+      .locator('main')
+      .getByRole('link', { name: new RegExp(listingTitle, 'i') })
+      .first();
+    await expect(listingLink).toBeVisible({ timeout: 15_000 });
+    await listingLink.click();
+    await expect(this.page).toHaveURL(/\/employer\/listings\/[^/]+/, { timeout: 15_000 });
+
+    const viewApplicants = this.page.locator('main').getByRole('link', { name: /view applicants/i }).first();
+    await expect(viewApplicants).toBeVisible({ timeout: 15_000 });
+    await viewApplicants.click();
+    await expect(this.page).toHaveURL(/\/applicants/, { timeout: 15_000 });
+
+    const applicants = this.page.locator('main a[href*="/applicants/"], main button:has-text("Applied")');
+    const applicant = candidateNameOrEmail.trim()
+      ? applicants.filter({ hasText: new RegExp(candidateNameOrEmail.trim(), 'i') }).first()
+      : applicants.first();
+    await expect(applicant).toBeVisible({ timeout: 15_000 });
+    await applicant.click();
+    await expect(this.page.getByRole('button', { name: /^shortlist$/i }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(this.page.getByRole('button', { name: /show contact/i })).toHaveCount(0);
+  }
+
+  /** Updates shortlisted candidate decision status (Offered / Offer accepted / Joined). */
+  async updateDecisionStatus(status: 'Offered' | 'Offer accepted' | 'Joined' | 'Not selected'): Promise<void> {
+    const combo = this.page.getByRole('combobox').last();
+    await combo.click();
+    await expect(this.page.getByRole('listbox').first()).toBeVisible();
+    for (const stage of ['Shortlisted', 'Offered', 'Not selected']) {
+      await expect(this.page.getByRole('option', { name: new RegExp(`^${stage}$`, 'i') }).first()).toBeVisible();
+    }
+    await this.page.getByRole('option', { name: new RegExp(`^${status}$`, 'i') }).first().click();
+
+    const resPromise = this.page.waitForResponse(
+      (res) => STATIC_DATA.apiPatterns.appOutcome.test(new URL(res.url()).pathname)
+    );
+    await this.page.getByRole('button', { name: /save status/i }).first().click();
+    const res = await resPromise;
+    expect(res.status()).toBe(200);
+    await expect(this.page.getByText(new RegExp(status, 'i')).first()).toBeVisible({ timeout: 10_000 });
+  }
+
   /** Safe label-scoped PDF uploader avoiding the Step 3 DOM file-input shift trap. */
   async uploadDocumentByLabel(sectionLabel: string | RegExp, pdfPath: string): Promise<void> {
-    const container = this.page.locator('label, fieldset, div').filter({ hasText: sectionLabel }).first();
-    const input = container.locator('input[type="file"]').first();
+    const labelBox = this.page.locator('main label').filter({ hasText: sectionLabel }).first();
+    await expect(labelBox).toBeVisible({ timeout: 15_000 });
+    const input = labelBox.locator('input[type="file"]').first();
     await expect(input).toBeAttached();
     await input.setInputFiles(pdfPath);
-    await expect(container.getByRole('button', { name: /remove/i }).first()).toBeVisible({ timeout: 15_000 });
+    // Once uploaded, the UI removes <input type="file"> and replaces it with a Remove button nearby
+    await expect(
+      this.page.locator('main label, main div').filter({ hasText: sectionLabel }).getByRole('button', { name: /remove/i }).first()
+    ).toBeVisible({ timeout: 20_000 });
   }
 
   async shortlistAndRevealContact(): Promise<{ emailVisible: boolean; phoneVisible: boolean }> {
@@ -64,7 +204,7 @@ export class EmployerPage extends BasePage {
     expect(body.toLowerCase()).not.toContain(candidateEmail.toLowerCase());
   }
 
-  /** Submits the 4-step Employer EOI (/eoi/employer) using safe label-scoped PDF uploads. */
+  /** Submits the 4-step Employer EOI (/eoi/employer) using exact live selectors & label-scoped PDFs. */
   async submitEmployerEoi4Steps(
     emp: {
       orgName: string;
@@ -75,43 +215,98 @@ export class EmployerPage extends BasePage {
       cin: string;
       pan: string;
       tan: string;
+      contactName?: string;
+      designation?: string;
+      address?: string;
+      pincode?: string;
     },
-    pdfPaths: { incorporation: string; panCard: string; gstOrTax: string; financial: string }
+    pdfPaths: { incorporation: string; panCard: string; gstOrTax: string; financial: string },
+    checkValidations = false
   ): Promise<void> {
     await this.goto(STATIC_DATA.routes.eoiEmployer);
-    await this.page.getByLabel(/organisation name|company name|organization/i).first().fill(emp.orgName);
-    await this.page.locator('input[type="email"]').first().fill(emp.corporateEmail);
-    const phone = this.page.getByLabel(/phone|mobile/i).first();
-    if (await phone.isVisible().catch(() => false)) await phone.fill(emp.phone);
-    const web = this.page.getByLabel(/website/i).first();
-    if (await web.isVisible().catch(() => false)) await web.fill(emp.website);
-    const desc = this.page.getByLabel(/about|description/i).or(this.page.locator('textarea')).first();
-    if (await desc.isVisible().catch(() => false)) await desc.fill(emp.description);
-    await this.page.getByRole('button', { name: /next|continue/i }).first().click();
+    await this.page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
-    // Step 2: Legal IDs (CIN*, PAN*, TAN*)
-    const cin = this.page.getByLabel(/cin/i).first();
-    if (await cin.isVisible().catch(() => false)) await cin.fill(emp.cin);
-    const pan = this.page.getByLabel(/pan/i).first();
-    if (await pan.isVisible().catch(() => false)) await pan.fill(emp.pan);
-    const tan = this.page.getByLabel(/tan/i).first();
-    if (await tan.isVisible().catch(() => false)) await tan.fill(emp.tan);
-    await this.page.getByRole('button', { name: /next|continue/i }).first().click();
-
-    // Step 3: 4 statutory PDFs via label-scoped uploader (avoids DOM file-input shift!)
-    await this.uploadDocumentByLabel(/incorporation|registration|certificate/i, pdfPaths.incorporation);
-    await this.uploadDocumentByLabel(/\bpan\b/i, pdfPaths.panCard);
-    await this.uploadDocumentByLabel(/\btan\b|tax|gst/i, pdfPaths.gstOrTax);
-    await this.uploadDocumentByLabel(/financial|turnover|audited/i, pdfPaths.financial);
-    await this.page.getByRole('button', { name: /next|continue/i }).first().click();
-
-    // Step 4: Declaration & Submit
-    const cbs = this.page.getByRole('checkbox');
-    const count = await cbs.count();
-    for (let i = 0; i < count; i++) {
-      await cbs.nth(i).check();
+    if (checkValidations) {
+      // Negative check: reject public gmail.com domain in Step 1 official corporate email field
+      const emailField = this.page.locator('main input[type="email"]').first();
+      await emailField.fill('someone@gmail.com');
+      await this.page.locator('main').getByRole('button', { name: /^next/i }).first().click();
+      await expect(this.page.getByText(/company|corporate|work email|gmail|domain|public/i).first()).toBeVisible();
     }
-    await this.page.getByRole('button', { name: /submit/i }).first().click();
+
+    // Step 1: Point of Contact (Full Name, Designation, Official Corporate Email, Mobile, POC consent)
+    const fullName = this.page.getByPlaceholder(/asha rao/i);
+    const desigField = this.page.getByPlaceholder(/senior manager/i);
+    const corpEmail = this.page.locator('main input[type="email"]').first();
+    const phoneField = this.page.locator('main input[type="tel"]').first();
+    await fullName.fill(emp.contactName ?? 'Test Employer HR Lead');
+    await desigField.fill(emp.designation ?? 'HR Director');
+    await corpEmail.fill(emp.corporateEmail);
+    await phoneField.fill(emp.phone);
+    await expect(fullName).toHaveValue(emp.contactName ?? 'Test Employer HR Lead');
+    const pocCb = this.page.locator('main').getByRole('checkbox').first();
+    if (await pocCb.isVisible().catch(() => false)) {
+      await this.ensureChecked(pocCb);
+    }
+    await this.page.locator('main').getByRole('button', { name: /^next/i }).first().click();
+
+    // Step 2: Organisation & Legal IDs (100-300 word description, Legal Status -> CIN*, PAN*, TAN*)
+    const orgInput = this.page.getByPlaceholder(/as registered/i);
+    await expect(orgInput).toBeVisible({ timeout: 15_000 });
+    await orgInput.fill(emp.orgName);
+
+    const sectorCombo = this.page.locator('main').getByRole('combobox').nth(0);
+    await this.selectComboboxOption(sectorCombo, /IT \/ Software/i);
+
+    // Ensure 100-300 words for ABOUT THE ORGANISATION*
+    const wordCount = emp.description.trim().split(/\s+/).length;
+    const desc120 =
+      wordCount >= 105
+        ? emp.description
+        : `${emp.description} ${Array.from({ length: 16 }, () => 'delivering cloud software engineering internships and mentorship programs across India').join(' ')}`;
+    await this.page.getByPlaceholder(/what the organisation does/i).fill(desc120);
+
+    await this.page.locator('main input[type="date"]').first().fill('2020-05-15');
+    await this.page.getByPlaceholder(/building, street/i).fill(emp.address ?? '12 Tech Park, Taramani, Chennai');
+    await this.page.getByPlaceholder(/560001/i).fill(emp.pincode ?? '600113');
+    await this.page.getByPlaceholder(/example\.com/i).fill(emp.website);
+
+    const legalCombo = this.page.locator('main').getByRole('combobox').nth(1);
+    if (checkValidations) {
+      await this.selectComboboxOption(legalCombo, /Sole Proprietorship/i);
+      await expect(this.page.getByRole('textbox', { name: /^cin\b/i })).toHaveCount(0);
+    }
+    await this.selectComboboxOption(legalCombo, /Private Limited Company/i);
+
+    const cin = this.page
+      .getByRole('textbox', { name: /^cin\b/i })
+      .or(this.page.getByPlaceholder(/U80903TN/i))
+      .first();
+    await expect(cin).toBeVisible({ timeout: 10_000 });
+    await cin.fill(emp.cin);
+    await this.page.getByPlaceholder(/AAACA1234A/i).fill(emp.pan);
+    await this.page.getByPlaceholder(/BLRA12345B/i).fill(emp.tan);
+    await this.page.getByRole('button', { name: /^next/i }).first().click();
+
+    // Step 3: 4 statutory PDFs via label-scoped uploader + Financial capacity checkbox
+    await this.uploadDocumentByLabel(/document defining the legal status/i, pdfPaths.financial);
+    await this.uploadDocumentByLabel(/certificate of incorporation/i, pdfPaths.incorporation);
+    await this.uploadDocumentByLabel(/pan card/i, pdfPaths.panCard);
+    await this.uploadDocumentByLabel(/tan certificate/i, pdfPaths.gstOrTax);
+
+    const finCb = this.page.locator('main').getByRole('checkbox').first();
+    if (await finCb.isVisible().catch(() => false)) {
+      await this.ensureChecked(finCb);
+    }
+    await this.page.getByRole('button', { name: /^next/i }).first().click();
+
+    // Step 4: Review & Submit
+    const cbs = this.page.locator('main').getByRole('checkbox');
+    for (let i = 0; i < (await cbs.count()); i++) {
+      await this.ensureChecked(cbs.nth(i));
+    }
+    const submitBtn = this.page.locator('main').getByRole('button', { name: /submit registration|submit/i }).first();
+    await this.submitEoiWithRetry(submitBtn, 'EmployerEOI');
     await expect(this.page.getByText(/received|application|submitted/i).first()).toBeVisible({ timeout: 25_000 });
   }
 }

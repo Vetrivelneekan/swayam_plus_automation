@@ -29,10 +29,19 @@ export class BasePage {
 
   /** Selects an option inside a visible Radix [role="combobox"] popover. */
   async selectComboboxOption(trigger: Locator, optionText: string | RegExp): Promise<void> {
+    await trigger.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {});
     await trigger.click();
     const listbox = this.page.getByRole('listbox').or(this.page.locator('[role="listbox"]'));
     await expect(listbox.first()).toBeVisible();
-    await this.page.getByRole('option', { name: optionText }).first().click();
+    const option = this.page.getByRole('option', { name: optionText }).first();
+    await expect(option).toBeAttached();
+    try {
+      await option.click({ timeout: 4_000 });
+    } catch {
+      // Fallback for compact viewports where a tall Radix popover clips past y=0
+      await option.focus();
+      await this.page.keyboard.press('Enter');
+    }
   }
 
   /** Sets a Radix [role="switch"] strictly to the desired aria-checked state. */
@@ -75,6 +84,56 @@ export class BasePage {
         }
       )
       .toBe(true);
+  }
+
+  /** Checks a Radix/HTML checkbox after centering it away from the sticky header. */
+  async ensureChecked(cb: Locator): Promise<void> {
+    if (await cb.isChecked().catch(() => false)) return;
+    await cb.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {});
+    await cb.check().catch(async () => {
+      await this.page.waitForTimeout(250);
+      if (!(await cb.isChecked().catch(() => false))) await cb.click();
+    });
+    await expect(cb).toBeChecked({ timeout: 5_000 });
+  }
+
+  /** Submits an EOI/registration POST form and retries once if Preprod returns HTTP 429 with an explicit short Retry-After. */
+  async submitEoiWithRetry(submitBtn: Locator, label: string): Promise<void> {
+    await expect(submitBtn).toBeEnabled({ timeout: 10_000 });
+    await submitBtn.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {});
+    let postRes = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const postPromise = this.page
+        .waitForResponse((res) => res.request().method() === 'POST' && /\/api\//i.test(res.url()), { timeout: 20_000 })
+        .catch(() => null);
+      await submitBtn.click();
+      postRes = await postPromise;
+      if (postRes?.status() !== 429) break;
+      const hdrs = postRes.headers();
+      const bodyTxt = await postRes.text().catch(() => '');
+      const retryRaw = hdrs['retry-after'] || hdrs['ratelimit-reset'] || hdrs['x-ratelimit-reset'] || '';
+      const parsed = Number(retryRaw);
+      const deltaSec = Number.isFinite(parsed) && parsed > 1_700_000_000
+        ? Math.max(1, Math.ceil(parsed - Date.now() / 1000))
+        : (Number.isFinite(parsed) && parsed > 0 ? parsed : -1);
+      process.stderr.write(
+        `[${label}] HTTP 429 on attempt ${attempt} (${postRes.url()}): headers=${JSON.stringify({
+          'retry-after': hdrs['retry-after'],
+          'ratelimit-reset': hdrs['ratelimit-reset'],
+          'x-ratelimit-reset': hdrs['x-ratelimit-reset'],
+          'x-ratelimit-remaining': hdrs['x-ratelimit-remaining'],
+        })} body=${bodyTxt}\n`
+      );
+      // Only wait and retry when server gives an explicit short cooldown (<= 65s)
+      if (attempt === 2 || deltaSec <= 0 || deltaSec > 65) break;
+      await this.page.waitForTimeout((deltaSec + 2) * 1000);
+    }
+    if (postRes) {
+      const errBody = [200, 201].includes(postRes.status()) ? '' : `: ${await postRes.text().catch(() => '')}`;
+      expect([200, 201], `${label} POST (${postRes.url()}) failed with HTTP ${postRes.status()}${errBody}`).toContain(
+        postRes.status()
+      );
+    }
   }
 
   async attachScreenshot(name: string): Promise<Buffer> {

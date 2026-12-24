@@ -5,75 +5,78 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Interactive Single-Browser Radio-Checklist Runner for SWAYAM Plus Preprod
- * Covers every section (01–11) of SWAYAM_Plus_Preprod_KT_Guide.pdf:
- * - Runs 1 sequential worker in 1 calm browser window (no flickering browser spam!)
- * - Supports headed watch mode (slowMo=350ms default) or headless
- * - Streams live (◎) -> (●) DONE / (✖) FAIL radio checkmarks per test.step
- * - Tracks all accounts & entities in RunState & auto-opens HTML report at end
+ * Unified 4-Endpoint Checklist Runner for SWAYAM Plus Preprod:
+ * - e2e      : Overall E2E (API + Partner -> Course -> Employer -> Internship -> Unified Learner -> Shortlist/Offer + ICC SSO)
+ * - partner  : Exclusive Partner Journey (Partner Create -> DD -> MOU -> Course -> PIC -> Admin Publish -> Learner Enroll -> Continue Learning)
+ * - employer : Exclusive Employer Journey (Employer Create -> Onboard -> Listing -> Admin Publish -> Learner Apply -> Shortlist -> Reveal -> Offer)
+ * - learner  : Exclusive Learner Journey (Auth/Profile -> Partner Course Enroll till Continue Learning -> Turn On Internships & Apply)
  */
 
 const SUITES = {
-  smoke: {
-    label: '01-02 · Learner Smoke & Sanity (Fresh OTP -> Validations -> Profile -> Search -> Free Enroll -> ICC CTA)',
-    args: ['playwright', 'test', '--project=smoke', '--workers=1', '--retries=0'],
+  e2e: {
+    label: 'OVERALL E2E · API + Partner/Course + Employer/Internship + Unified Learner -> Continue Learning & Shortlist/Offer',
+    project: 'e2e',
+    requiresAdmin: true,
   },
-  icc: {
-    label: '11 · ICC Partner LMS + SWAYAM Plus SSO / Webhooks Verification (Unattended)',
-    args: ['playwright', 'test', 'tests/ui/e2e/icc-sso-integration.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
+  partner: {
+    label: 'PARTNER JOURNEY · Become Partner -> Course Proposal -> PIC -> Admin Publish -> Learner Enroll -> Continue Learning',
+    project: 'partner',
+    requiresAdmin: true,
   },
-  course: {
-    label: '03-05 · Partner -> PIC -> Admin -> Live Frontend Course Cycle (Static + 2FA)',
-    args: ['playwright', 'test', 'tests/ui/e2e/course-approval-workflow.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
+  employer: {
+    label: 'EMPLOYER JOURNEY · Become Employer -> Listing -> Admin Publish -> Learner Apply -> Shortlist -> Offer',
+    project: 'employer',
+    requiresAdmin: true,
   },
-  internship: {
-    label: '06 · Employer -> Admin -> Learner -> Talent Search Cycle (Static + 2FA)',
-    args: ['playwright', 'test', 'tests/ui/e2e/internship-hiring-workflow.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
-  },
-  freshCourse: {
-    label: '03 · FRESH Partner EOI -> Admin Approve -> Mailpit DD Link Cycle (Creates Org!)',
-    args: ['playwright', 'test', 'tests/ui/e2e/full-fresh-course-cycle.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
-    extraEnv: { RUN_FRESH_ONBOARDING: 'true' },
-  },
-  freshInternship: {
-    label: '06 · FRESH Employer 4-PDF EOI -> Mailpit Receipt Cycle (Creates Org!)',
-    args: ['playwright', 'test', 'tests/ui/e2e/full-fresh-internship-cycle.spec.ts', '--project=e2e', '--workers=1', '--retries=0'],
-    extraEnv: { RUN_FRESH_ONBOARDING: 'true' },
-  },
-  master: {
-    label: 'Master Unattended Suite (API + Learner Smoke + ICC SSO + Public Route Audit)',
-    args: [
-      'playwright', 'test',
-      '--project=smoke',
-      '--project=e2e',
-      '--project=analysis',
-      'tests/api/smoke/health.api.spec.ts',
-      'tests/ui/learner/smoke.spec.ts',
-      'tests/ui/e2e/icc-sso-integration.spec.ts',
-      'tests/analysis/route-audit.spec.ts',
-      '--workers=1', '--retries=0',
-    ],
-  },
-  static: {
-    label: 'Static Accounts Auth Setup (Prompts for Authenticator 2FA OTPs)',
-    args: ['playwright', 'test', '--project=setup', '--workers=1', '--retries=0'],
-  },
-  api: {
-    label: '08 · API Health & Auth Boundary Suite',
-    args: ['playwright', 'test', '--project=api', '--workers=1', '--retries=0'],
+  learner: {
+    label: 'LEARNER JOURNEY · Auth & Onboarding -> Course Enroll (Continue Learning) -> Turn On Internships & Apply',
+    project: 'learner',
+    requiresAdmin: false,
   },
 };
 
 function parseCliArgs() {
-  const out = { suite: '', headless: null, slowMo: null, noOpen: false };
+  const out = {
+    suite: '',
+    headless: null,
+    slowMo: null,
+    noOpen: false,
+    newPartner: true,
+    newEmployer: true,
+    newLearner: true,
+  };
   for (const arg of process.argv.slice(2)) {
     if (arg.startsWith('--suite=')) out.suite = arg.slice(8).trim();
     else if (arg === '--headless') out.headless = true;
     else if (arg === '--headed') out.headless = false;
     else if (arg.startsWith('--slowmo=')) out.slowMo = Number(arg.slice(9));
     else if (arg === '--no-open') out.noOpen = true;
+    else if (arg === '--new-partner') out.newPartner = true;
+    else if (arg === '--reuse-partner') out.newPartner = false;
+    else if (arg === '--new-employer') out.newEmployer = true;
+    else if (arg === '--reuse-employer') out.newEmployer = false;
+    else if (arg === '--new-learner') out.newLearner = true;
+    else if (arg === '--reuse-learner') out.newLearner = false;
+    else if (arg === '--reuse') {
+      out.newPartner = false;
+      out.newEmployer = false;
+      out.newLearner = false;
+    }
   }
   return out;
+}
+
+function isAdminAuthValid() {
+  const adminAuth = path.resolve(process.cwd(), 'playwright', '.auth', 'admin.json');
+  if (!fs.existsSync(adminAuth)) return false;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(adminAuth, 'utf8'));
+    const session = (parsed.cookies ?? []).find((c) => c.name === 'sp_session');
+    if (!session) return false;
+    return !session.expires || session.expires * 1000 > Date.now() + 60_000;
+  } catch {
+    return false;
+  }
 }
 
 function openHtmlReport(filePath) {
@@ -95,37 +98,19 @@ async function main() {
 
   if (!suiteKey || !SUITES[suiteKey]) {
     if (!input.isTTY) {
-      suiteKey = 'master';
+      suiteKey = 'e2e';
     } else {
       const rl = readline.createInterface({ input, output });
       try {
         console.log('\n============================================================================');
-        console.log('  SWAYAM Plus Preprod — KT Guide Complete Checklist Runner (Playwright TS)');
+        console.log('  SWAYAM Plus Preprod — 4-Endpoint Automation Runner');
         console.log('============================================================================');
         const keys = Object.keys(SUITES);
         keys.forEach((k, i) => {
           console.log(`  (${i + 1}) ${SUITES[k].label}`);
         });
         const pick = (await rl.question('\nChoose suite number [1]: ')).trim() || '1';
-        suiteKey = keys[Number(pick) - 1] ?? 'smoke';
-
-        if (headless === null) {
-          console.log('\nBrowser display mode:');
-          console.log('  (1) Headed — watch calmly in 1 browser window (slowMo = 350ms)');
-          console.log('  (2) Headed — normal speed (slowMo = 0ms)');
-          console.log('  (3) Headless — fast background run');
-          const modePick = (await rl.question('Choose mode [1]: ')).trim() || '1';
-          if (modePick === '3') {
-            headless = true;
-            slowMo = 0;
-          } else if (modePick === '2') {
-            headless = false;
-            slowMo = 0;
-          } else {
-            headless = false;
-            slowMo = 350;
-          }
-        }
+        suiteKey = keys[Number(pick) - 1] ?? 'e2e';
       } finally {
         rl.close();
       }
@@ -133,7 +118,14 @@ async function main() {
   }
 
   if (headless === null) headless = false;
-  if (slowMo === null) slowMo = headless ? 0 : 350;
+  if (slowMo === null) slowMo = headless ? 0 : 250;
+
+  // Fail fast with helpful instruction before creating fresh Partner/Employer if Admin session expired
+  if (SUITES[suiteKey].requiresAdmin && !isAdminAuthValid()) {
+    console.error('\n[AUTH REQUIRED] Admin session (playwright/.auth/admin.json) is missing or expired.');
+    console.error('Run `npm run auth:admin` first (email OTP via Mailpit is automatic; enter 6-digit Authenticator code).\n');
+    process.exit(1);
+  }
 
   const reportsDir = path.resolve(process.cwd(), 'reports');
   fs.mkdirSync(reportsDir, { recursive: true });
@@ -146,7 +138,9 @@ async function main() {
 
   const env = {
     ...process.env,
-    ...(SUITES[suiteKey].extraEnv ?? {}),
+    CREATE_NEW_PARTNER: String(cli.newPartner),
+    CREATE_NEW_EMPLOYER: String(cli.newEmployer),
+    CREATE_NEW_LEARNER: String(cli.newLearner),
     PW_RUN_ID: runId,
     PW_SUITE_LABEL: SUITES[suiteKey].label,
     LIVE_CHECKLIST: 'true',
@@ -154,14 +148,17 @@ async function main() {
     PW_SLOW_MO: String(slowMo),
     WORKERS: '1',
     RETRIES: '0',
+    DEFAULT_TIMEOUT_MS: '300000',
     INTERACTIVE_2FA: process.env.INTERACTIVE_2FA ?? 'true',
   };
 
   console.log(`\nStarting: ${SUITES[suiteKey].label}`);
-  console.log(`Mode: ${headless ? 'Headless' : `Headed (slowMo=${slowMo}ms)`} | Workers: 1 | Retries: 0\n`);
+  console.log(
+    `Mode: ${headless ? 'Headless' : `Headed (slowMo=${slowMo}ms)`} | Fresh(Ptr=${cli.newPartner}, Emp=${cli.newEmployer}, Lrn=${cli.newLearner})\n`
+  );
 
   const pwCli = path.resolve(process.cwd(), 'node_modules', '@playwright', 'test', 'cli.js');
-  const pwArgs = SUITES[suiteKey].args.slice(1);
+  const pwArgs = ['test', `--project=${SUITES[suiteKey].project}`, '--workers=1', '--retries=0'];
   const child = spawn(process.execPath, [pwCli, ...pwArgs], {
     env,
     stdio: 'inherit',

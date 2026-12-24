@@ -161,6 +161,8 @@ class CustomReporter implements Reporter {
   }
 
   onEnd(result: FullResult): void {
+    // Do not overwrite the latest run report when Playwright only lists tests (`--list`).
+    if (this.records.length === 0) return;
     const finishedAt = new Date().toISOString();
     const counts = {
       total: this.records.length,
