@@ -8,9 +8,8 @@ pipeline {
   }
 
   parameters {
-    choice(name: 'SUITE', choices: ['smoke', 'api', 'regression', 'e2e', 'all'], description: 'Suite to execute')
+    choice(name: 'SUITE', choices: ['e2e', 'partner', 'employer', 'learner'], description: 'Endpoint suite to execute')
     choice(name: 'ENV_NAME', choices: ['preprod', 'staging'], description: 'Target environment')
-    string(name: 'WORKERS', defaultValue: '2', description: 'Playwright worker count (independent suites)')
   }
 
   environment {
@@ -18,14 +17,13 @@ pipeline {
     HEADLESS = 'true'
     INTERACTIVE_2FA = 'false'
     APP_ENV = "${params.ENV_NAME}"
-    WORKERS = "${params.WORKERS}"
+    WORKERS = '1'
     BASE_URL = credentials('swayam-base-url')
     MAILPIT_URL = credentials('swayam-mailpit-url')
     MAILPIT_USER = credentials('swayam-mailpit-user')
     MAILPIT_PASSWORD = credentials('swayam-mailpit-password')
     STATIC_ADMIN_EMAIL = credentials('swayam-admin-email')
     TOTP_SECRET_PARTNER = credentials('swayam-totp-partner')
-    TOTP_SECRET_NODAL = credentials('swayam-totp-nodal')
     TOTP_SECRET_PIC = credentials('swayam-totp-pic')
     TOTP_SECRET_EMPLOYER = credentials('swayam-totp-employer')
     TOTP_SECRET_ADMIN = credentials('swayam-totp-admin')
@@ -45,30 +43,9 @@ pipeline {
       }
     }
 
-    stage('Run Selected Suite') {
+    stage('Run Selected Endpoint') {
       steps {
-        script {
-          switch (params.SUITE) {
-            case 'smoke':
-              sh 'npm run test:smoke'
-              break
-            case 'api':
-              sh 'npm run test:api'
-              break
-            case 'regression':
-              sh 'npm run test:regression'
-              break
-            case 'e2e':
-              sh 'npm run test:e2e'
-              break
-            case 'all':
-              sh 'npm run test:api'
-              sh 'npm run test:smoke'
-              sh 'npm run test:regression'
-              sh 'npm run test:e2e'
-              break
-          }
-        }
+        sh "npm run ${params.SUITE} -- --headless --no-open"
       }
     }
   }

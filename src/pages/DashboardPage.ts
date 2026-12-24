@@ -115,66 +115,118 @@ export class DashboardPage extends BasePage {
   }
 
   /**
-   * Completes the mandatory 3-step Internship Profile wizard (KT Guide Section 02):
+   * Completes the mandatory 3-step Internship Profile wizard inside the dialog (KT Guide Sec 02):
    * Step 1: About you (Headline*, Available from*)
-   * Step 2: Where & how (Work types*, Cities*)
-   * Step 3: Résumé PDF (≤5 MB)* + min 1 Skill*
+   * Step 2: Where & how (Any work type, Any city radios)
+   * Step 3: Résumé PDF (≤5 MB)* + min 1 Skill (+ Add skill) -> Turn on internships
    */
   async completeInternshipProfileWizard(resumePdfPath: string): Promise<void> {
     await this.openInternshipsTracker();
 
     const startBtn = this.page
-      .getByRole('button', { name: /set up|get started|start|turn on|create profile|complete profile/i })
-      .or(this.page.getByRole('link', { name: /set up|get started|start|complete profile/i }))
+      .locator('main')
+      .getByRole('button', { name: /turn on internships|set up|get started/i })
       .first();
 
-    if (!(await startBtn.isVisible().catch(() => false))) {
+    if (!(await startBtn.isVisible({ timeout: 5_000 }).catch(() => false))) {
       // Already configured for static learner accounts
       return;
     }
     await startBtn.click();
 
+    const dlg = this.page.getByRole('dialog').first();
+    await expect(dlg).toBeVisible({ timeout: 10_000 });
+
     // Step 1: About you
-    const headline = this.page.getByLabel(/headline/i).or(this.page.getByPlaceholder(/headline|aspire|student/i)).first();
-    if (await headline.isVisible().catch(() => false)) {
-      await headline.fill('Final-year engineering learner testing SWAYAM Plus automation');
-    }
-    const availFrom = this.page.locator('input[type="date"]').first();
+    const headline = dlg
+      .getByPlaceholder(/final-year|b\.tech|headline/i)
+      .or(dlg.locator('input:not([type="date"]):not([type="file"])'))
+      .first();
+    await expect(headline).toBeVisible({ timeout: 10_000 });
+    await headline.fill('Final-year engineering student keen on Software & QA Automation');
+
+    const availFrom = dlg.locator('input[type="date"]').first();
     if (await availFrom.isVisible().catch(() => false)) {
       await availFrom.fill('2027-01-10');
     }
-    const next1 = this.page.getByRole('button', { name: /continue|next/i }).first();
-    if (await next1.isVisible().catch(() => false)) await next1.click();
+    await dlg.getByRole('button', { name: /^continue$/i }).first().click();
 
-    // Step 2: Where & how
-    const anyWork = this.page.getByRole('button', { name: /any|remote/i }).or(
-      this.page.getByRole('checkbox', { name: /any|remote/i })
-    ).first();
-    if (await anyWork.isVisible().catch(() => false)) await anyWork.click();
-    const anyCity = this.page.getByRole('button', { name: /any city|anywhere|any location/i }).or(
-      this.page.getByRole('checkbox', { name: /any/i })
-    ).first();
+    // Step 2: Where & how (radios: Any work type + Any city)
+    const anyWork = dlg.getByRole('radio', { name: /any work type/i }).first();
+    await expect(anyWork).toBeVisible({ timeout: 10_000 });
+    await anyWork.check();
+    const anyCity = dlg.getByRole('radio', { name: /any city/i }).first();
     if (await anyCity.isVisible().catch(() => false)) {
-      await anyCity.click().catch(() => {});
+      await anyCity.check();
     }
-    const next2 = this.page.getByRole('button', { name: /continue|next/i }).first();
-    if (await next2.isVisible().catch(() => false)) await next2.click();
+    await dlg.getByRole('button', { name: /^continue$/i }).first().click();
 
-    // Step 3: Résumé PDF + ≥1 Skill
-    const fileInput = this.page.locator('input[type="file"]').first();
-    if ((await fileInput.count()) > 0) {
-      await fileInput.setInputFiles(resumePdfPath);
-    }
-    const skillInput = this.page.getByPlaceholder(/skill|search skill/i).or(
-      this.page.getByRole('combobox', { name: /skill/i })
-    ).first();
-    if (await skillInput.isVisible().catch(() => false)) {
-      await skillInput.fill('Python');
-      const opt = this.page.getByRole('option', { name: /python/i }).first();
-      if (await opt.isVisible().catch(() => false)) await opt.click();
-    }
+    // Step 3: Résumé PDF + ≥1 Skill (+ Add skill)
+    const fileInput = dlg.locator('input[type="file"]').first();
+    await expect(fileInput).toBeAttached({ timeout: 10_000 });
+    await fileInput.setInputFiles(resumePdfPath);
+    await expect(dlg.getByText(/\.pdf|replace your/i).first()).toBeVisible({ timeout: 15_000 });
 
-    const saveBtn = this.page.getByRole('button', { name: /save|finish|complete|done/i }).first();
-    if (await saveBtn.isVisible().catch(() => false)) await saveBtn.click();
+    const addSkillTrigger = dlg
+      .getByRole('combobox', { name: /add a skill|add skill/i })
+      .or(dlg.getByRole('combobox').filter({ hasText: /add skill/i }))
+      .first();
+    await expect(addSkillTrigger).toBeVisible({ timeout: 10_000 });
+    await addSkillTrigger.click();
+
+    const pythonOpt = this.page
+      .getByRole('option', { name: /^python$/i })
+      .first();
+    await expect(pythonOpt).toBeVisible({ timeout: 10_000 });
+    await pythonOpt.click();
+    await expect(dlg.getByText(/python/i).first()).toBeVisible({ timeout: 10_000 });
+
+    const turnOnBtn = dlg.getByRole('button', { name: /turn on internships/i }).first();
+    await expect(turnOnBtn).toBeEnabled({ timeout: 10_000 });
+    await turnOnBtn.click();
+    await expect(dlg).toBeHidden({ timeout: 20_000 });
+
+    // Confirm opt-in persists across reload
+    await this.page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(this.page.locator('main').getByRole('button', { name: /^turn on internships$/i })).toHaveCount(0);
+  }
+
+  /** Searches /internships (ISR-safe poll) and submits a Learner application (KT Sec 02/06). */
+  async applyToPublishedInternship(listingTitle: string): Promise<void> {
+    await this.waitForPublishedPage(STATIC_DATA.routes.internships, listingTitle);
+    const link = this.page
+      .locator('main')
+      .getByRole('link', { name: new RegExp(listingTitle, 'i') })
+      .first();
+    await expect(link).toBeVisible({ timeout: 15_000 });
+    await link.click();
+    await expect(this.page).toHaveURL(/\/internships\/[^/]+/, { timeout: 15_000 });
+    await expect(this.page.getByText(/about|requirements|skills/i).first()).toBeVisible({ timeout: 15_000 });
+
+    const applyBtn = this.page
+      .locator('main')
+      .getByRole('button', { name: /apply now|apply/i })
+      .or(this.page.locator('main').getByRole('link', { name: /apply now|apply/i }))
+      .first();
+    await expect(applyBtn).toBeVisible({ timeout: 15_000 });
+    await applyBtn.click();
+
+    const sendBtn = this.page
+      .getByRole('button', { name: /agree & send application|send application/i })
+      .first();
+    await expect(sendBtn).toBeVisible({ timeout: 15_000 });
+
+    const resPromise = this.page.waitForResponse(
+      (res) =>
+        new URL(res.url()).pathname === STATIC_DATA.apiPatterns.applyInternship &&
+        res.request().method() === 'POST'
+    );
+    await sendBtn.click();
+
+    const res = await resPromise;
+    expect([200, 201]).toContain(res.status());
+    await expect(this.page.getByText(/applied on|application sent|applied/i).first()).toBeVisible({
+      timeout: 15_000,
+    });
   }
 }

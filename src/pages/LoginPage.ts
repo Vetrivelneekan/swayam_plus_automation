@@ -1,8 +1,10 @@
 import { expect, type Page } from '@playwright/test';
+import * as OTPAuth from 'otpauth';
 import type { UserRole } from '@models/types';
 import type { MailpitApi } from '@api/MailpitApi';
 import { STATIC_DATA } from '@data/staticData';
 import { resolveTotpCode } from '@utils/TotpUtil';
+import { TotpStore } from '@utils/TotpStore';
 import { BasePage } from './BasePage';
 
 /**
@@ -93,17 +95,62 @@ export class LoginPage extends BasePage {
     if (!landedOnApp() && (await totpHeading.isVisible().catch(() => false))) {
       const setupQr = this.page.getByText(/scan.*qr|turn on 2fa|set up/i).first();
       if (await setupQr.isVisible().catch(() => false)) {
-        // First-time mandatory 2FA setup requires user intervention on QR code
-        const totpCode = await resolveTotpCode(role, email);
+        const revealKeyBtn = this.page.getByRole('button', { name: /can't scan|manual|show key|enter key|set up authenticator/i }).first();
+        if (await revealKeyBtn.isVisible().catch(() => false)) {
+          await revealKeyBtn.click().catch(() => {});
+        }
+        const extracted = await this.tryGenerateTotpFromSetupPage();
+        if (extracted) {
+          TotpStore.save(role, email, extracted.secret);
+        }
+        const totpCode = extracted?.code ?? (await resolveTotpCode(role, email));
         await this.enterSixDigitCode(totpCode);
         await this.page.getByRole('button', { name: /turn on|enable|verify/i }).first().click();
+        const recoveryBtn = this.page
+          .getByRole('button', { name: /i've saved them|saved them.*continue/i })
+          .first();
+        if (await recoveryBtn.isVisible({ timeout: 8_000 }).catch(() => false)) {
+          await recoveryBtn.click();
+        }
       } else {
-        const totpCode = await resolveTotpCode(role, email);
+        const storedSecret = TotpStore.get(role, email);
+        const totpCode = storedSecret
+          ? new OTPAuth.TOTP({
+              algorithm: 'SHA1',
+              digits: 6,
+              period: 30,
+              secret: OTPAuth.Secret.fromBase32(storedSecret.toUpperCase()),
+            }).generate()
+          : await resolveTotpCode(role, email);
         await this.enterSixDigitCode(totpCode);
         await this.page.getByRole('button', { name: /verify|login|sign in|continue/i }).first().click();
       }
     }
 
     await expect(this.page).not.toHaveURL(/\/login/i, { timeout: 20_000 });
+  }
+
+  /** Attempts to read a visible Base32 setup key / otpauth URI during first-time 2FA setup. */
+  private async tryGenerateTotpFromSetupPage(): Promise<{ code: string; secret: string } | null> {
+    await this.page.locator('main code, code').first().waitFor({ state: 'visible', timeout: 8_000 }).catch(() => {});
+    const codeEls = await this.page.locator('main code, code').allInnerTexts().catch(() => []);
+    const codeMatch = codeEls.map((s) => s.replace(/\s+/g, '')).find((s) => /^[A-Z2-7]{16,64}$/i.test(s));
+    const html = await this.page.content();
+    const otpauthMatch = html.match(/otpauth:\/\/totp\/[^"'<\s]+secret=([A-Z2-7]{16,})/i);
+    const bodyText = (await this.page.textContent('body')) ?? '';
+    const keyMatch = codeMatch ?? otpauthMatch?.[1] ?? bodyText.match(/\b([A-Z2-7]{16,64})\b/)?.[1];
+    if (!keyMatch) return null;
+    try {
+      const secret = keyMatch.toUpperCase();
+      const totp = new OTPAuth.TOTP({
+        algorithm: 'SHA1',
+        digits: 6,
+        period: 30,
+        secret: OTPAuth.Secret.fromBase32(secret),
+      });
+      return { code: totp.generate(), secret };
+    } catch {
+      return null;
+    }
   }
 }

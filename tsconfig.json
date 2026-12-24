@@ -22,7 +22,8 @@
       "@fixtures/*": ["./src/fixtures/*"],
       "@models/*": ["./src/models/*"],
       "@utils/*": ["./src/utils/*"],
-      "@data/*": ["./src/test-data/*"]
+      "@data/*": ["./src/test-data/*"],
+      "@workflows/*": ["./src/workflows/*"]
     }
   },
   "include": ["src/**/*.ts", "tests/**/*.ts", "playwright.config.ts"],

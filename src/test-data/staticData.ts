@@ -13,9 +13,9 @@ export const STATIC_DATA = {
   languages: ['English', 'Hindi'],
   deliveryModes: ['Online self-paced', 'Online live'],
   defaultSchedule: {
-    opens: '2026-12-22',
+    opens: new Date().toISOString().slice(0, 10),
     closes: '2027-06-30',
-    begins: '2026-12-22',
+    begins: new Date().toISOString().slice(0, 10),
   },
   routes: {
     home: '/',
