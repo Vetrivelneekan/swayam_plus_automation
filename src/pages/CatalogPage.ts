@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { STATIC_DATA } from '@data/staticData';
+import { Env } from '@utils/EnvUtil';
 import { BasePage } from './BasePage';
 
 export class CatalogPage extends BasePage {
@@ -34,8 +35,44 @@ export class CatalogPage extends BasePage {
     return this.page.getByRole('link', { name: titleOrSlug }).first();
   }
 
-  async openCourseByTitle(title: string): Promise<void> {
+  /** Polls /catalog?q=... until an actual course card link renders (avoids false match on "Results for <title>"). */
+  async waitForPublishedCourse(courseTitle: string, slug?: string): Promise<void> {
+    const route = `${STATIC_DATA.routes.catalog}?q=${encodeURIComponent(courseTitle)}`;
+    try {
+      await expect
+        .poll(
+          async () => {
+            const response = await this.page.goto(route, { waitUntil: 'domcontentloaded' });
+            if (!response || response.status() >= 400) return false;
+            const link = this.page.getByRole('link', { name: new RegExp(courseTitle, 'i') }).first();
+            return link.isVisible().catch(() => false);
+          },
+          {
+            timeout: Math.max(Env.cachePollTimeoutMs, 20_000),
+            intervals: [2000, 3000, 4000, 5000],
+            message: `Timed out waiting for catalog card "${courseTitle}"`,
+          }
+        )
+        .toBe(true);
+    } catch (err) {
+      if (!slug) throw err;
+      // Fallback to direct /courses/<slug> if /catalog search index is still warming after ISR publish
+      await this.waitForPublishedPage(`/courses/${encodeURIComponent(slug)}`, courseTitle);
+    }
+  }
+
+  async openCourseByTitle(title: string, slug?: string): Promise<void> {
     const link = this.page.getByRole('link', { name: new RegExp(title, 'i') }).first();
+    if (await link.isVisible().catch(() => false)) {
+      await link.click();
+      await expect(this.page).toHaveURL(/\/courses\//);
+      return;
+    }
+    if (slug) {
+      await this.goto(`/courses/${encodeURIComponent(slug)}`);
+      await expect(this.page).toHaveURL(/\/courses\//);
+      return;
+    }
     await expect(link).toBeVisible();
     await link.click();
     await expect(this.page).toHaveURL(/\/courses\//);
@@ -59,5 +96,11 @@ export class CatalogPage extends BasePage {
         timeout: 15_000,
       })
       .toBeGreaterThanOrEqual(minCount);
+  }
+
+  /** Verifies an unpublished / draft course is NOT exposed in public catalog search. */
+  async expectCourseNotPublic(courseTitle: string): Promise<void> {
+    await this.goto(`${STATIC_DATA.routes.catalog}?q=${encodeURIComponent(courseTitle)}`);
+    await expect(this.page.getByRole('link', { name: new RegExp(courseTitle, 'i') })).toHaveCount(0);
   }
 }

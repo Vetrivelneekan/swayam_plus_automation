@@ -4,22 +4,12 @@
   "description": "SWAYAM Plus Test Automation Framework (Playwright + TypeScript)",
   "main": "index.js",
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "run:swayam": "node scripts/run-checklist.mjs",
-    "run:smoke:watch": "node scripts/run-checklist.mjs --suite=smoke --headed --slowmo=350",
-    "run:icc:watch": "node scripts/run-checklist.mjs --suite=icc --headed --slowmo=350",
-    "run:course:watch": "node scripts/run-checklist.mjs --suite=course --headed --slowmo=350",
-    "run:internship:watch": "node scripts/run-checklist.mjs --suite=internship --headed --slowmo=350",
-    "run:master:watch": "node scripts/run-checklist.mjs --suite=master --headed --slowmo=350",
-    "auth:setup": "playwright test --project=setup",
-    "test:smoke": "playwright test --project=smoke",
-    "test:api": "playwright test --project=api",
-    "test:regression": "playwright test --project=regression-ui",
-    "test:e2e": "playwright test --project=e2e",
-    "test:analysis": "playwright test --project=analysis",
-    "test:all": "npm run test:api && npm run test:smoke && npm run test:regression && npm run test:e2e",
-    "report": "playwright show-report playwright-report",
-    "report:custom": "node -e \"console.log('Open reports/swayam-summary-latest.html')\""
+    "e2e": "node scripts/run-checklist.mjs --suite=e2e --headed --slowmo=250",
+    "partner": "node scripts/run-checklist.mjs --suite=partner --headed --slowmo=250",
+    "employer": "node scripts/run-checklist.mjs --suite=employer --headed --slowmo=250",
+    "learner": "node scripts/run-checklist.mjs --suite=learner --headed --slowmo=250",
+    "auth:admin": "node scripts/auth-role-interactive.mjs admin",
+    "typecheck": "tsc --noEmit"
   },
   "repository": {
     "type": "git",

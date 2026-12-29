@@ -14,6 +14,25 @@ export class CourseDetailsPage extends BasePage {
     await expect(this.page.getByText(/\bfree\b/i).first()).toBeVisible();
   }
 
+  /** Verifies Continue learning / Go to course CTA is visible and returns it. */
+  async expectContinueLearningVisible() {
+    const launchBtn = this.page
+      .getByRole('button', { name: /continue learning|go to course|begin learning/i })
+      .or(this.page.getByRole('link', { name: /continue learning|go to course|begin learning/i }))
+      .first();
+    await expect(launchBtn).toBeVisible({ timeout: 20_000 });
+    return launchBtn;
+  }
+
+  /** Confirms enrolled learner sees Continue learning rather than duplicate Register CTA. */
+  async expectAlreadyEnrolledState(): Promise<void> {
+    await this.expectContinueLearningVisible();
+    const regBtn = this.page
+      .getByRole('link', { name: /register for free today/i })
+      .or(this.page.getByRole('button', { name: /register for free today/i }));
+    await expect(regBtn).toHaveCount(0);
+  }
+
   async clickPrimaryEnrollmentCta(): Promise<'native' | 'redirect'> {
     const nativeBtn = this.page
       .getByRole('link', { name: /register for free today|register now|enroll/i })
@@ -69,7 +88,46 @@ export class CourseDetailsPage extends BasePage {
     await confirmBtn.click();
 
     await expect(
-      this.page.getByText(/you're registered|registered!|go to my learning|continue learning/i).first()
+      this.page.getByText(/you're registered|registered!|go to my learning|continue learning|begin learning/i).first()
     ).toBeVisible({ timeout: 25_000 });
+  }
+
+  /**
+   * Clicks "Continue learning" (or "Go to course"), confirms the "Ready when you are."
+   * launch modal if shown, handles auto-SSO popup launch tabs, and returns the Partner/ICC LMS URL.
+   */
+  async clickContinueLearningAndVerifyRedirect(expectedUrlPattern: RegExp): Promise<string> {
+    const launchBtn = await this.expectContinueLearningVisible();
+
+    const popupWaiter = this.page.context().waitForEvent('page', { timeout: 15_000 }).catch(() => null);
+    await launchBtn.click();
+
+    const dialog = this.page.getByRole('dialog').filter({ hasText: /ready when you are/i }).first();
+    const outcome = await Promise.race([
+      popupWaiter.then((tab) => ({ kind: 'tab' as const, tab })),
+      dialog.waitFor({ state: 'visible', timeout: 10_000 }).then(() => ({ kind: 'dialog' as const })).catch(() => ({ kind: 'none' as const })),
+    ]);
+
+    if (outcome.kind === 'dialog') {
+      const [newTab] = await Promise.all([
+        this.page.context().waitForEvent('page', { timeout: 20_000 }),
+        dialog.getByRole('button', { name: /^continue$/i }).first().click(),
+      ]);
+      await expect.poll(() => newTab.url(), { timeout: 15_000 }).toMatch(expectedUrlPattern);
+      const targetUrl = newTab.url();
+      await newTab.close();
+      return targetUrl;
+    }
+
+    const maybeTab = outcome.kind === 'tab' ? outcome.tab : await popupWaiter;
+    if (maybeTab) {
+      await expect.poll(() => maybeTab.url(), { timeout: 15_000 }).toMatch(expectedUrlPattern);
+      const targetUrl = maybeTab.url();
+      await maybeTab.close();
+      return targetUrl;
+    }
+
+    await expect(this.page).toHaveURL(expectedUrlPattern, { timeout: 20_000 });
+    return this.page.url();
   }
 }

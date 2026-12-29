@@ -12,8 +12,24 @@ export const Env = {
   get baseUrl(): string {
     return stripTrailingSlash(readEnv('BASE_URL', 'https://preprod.swayamplus.education.gov.in'));
   },
+  get partnerLmsUrl(): string {
+    return stripTrailingSlash(readEnv('PARTNER_LMS_URL', 'https://name-carpool-tribunal.ngrok-free.dev'));
+  },
   get appEnv(): string {
     return readEnv('APP_ENV', 'preprod');
+  },
+  get headless(): boolean {
+    if (process.argv.includes('--headed')) return false;
+    return readEnv('HEADLESS', 'true').toLowerCase() !== 'false';
+  },
+  get createNewPartner(): boolean {
+    return readEnv('CREATE_NEW_PARTNER', 'true').toLowerCase() === 'true';
+  },
+  get createNewEmployer(): boolean {
+    return readEnv('CREATE_NEW_EMPLOYER', 'true').toLowerCase() === 'true';
+  },
+  get createNewLearner(): boolean {
+    return readEnv('CREATE_NEW_LEARNER', 'true').toLowerCase() === 'true';
   },
   get mailpitUrl(): string {
     return stripTrailingSlash(readEnv('MAILPIT_URL', `${this.baseUrl}/mailpit`));
