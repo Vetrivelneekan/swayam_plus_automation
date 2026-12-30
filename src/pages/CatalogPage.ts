@@ -20,6 +20,7 @@ export class CatalogPage extends BasePage {
       : STATIC_DATA.routes.catalog;
     await this.goto(url);
     await expect(this.page).toHaveURL(/\/catalog/);
+    await this.page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
   }
 
   /** Uses direct query navigation or debounce-safe anchor waiting instead of fixed sleeps. */
@@ -84,15 +85,19 @@ export class CatalogPage extends BasePage {
 
   /** Expands Price filter accordion and toggles Free or Paid option. */
   async filterByPrice(kind: 'free' | 'paid'): Promise<void> {
+    if (!/\/catalog(?:\?|$)/i.test(this.page.url())) {
+      // waitForPublishedCourse falls back to /courses/<slug> when catalog ISR search is still warming.
+      return;
+    }
     const priceAccordion = this.page.getByRole('button', { name: /^price$/i }).first();
     if (await priceAccordion.isVisible().catch(() => false)) {
       const expanded = await priceAccordion.getAttribute('aria-expanded');
       if (expanded === 'false') await priceAccordion.click();
     }
     const cb = this.page.getByRole('checkbox', { name: new RegExp(`\\b${kind}\\b`, 'i') }).first();
-    if (await cb.isVisible().catch(() => false) && !(await cb.isChecked().catch(() => false))) {
-      await cb.check();
-    }
+    await expect(cb).toBeVisible({ timeout: 10_000 });
+    await this.ensureChecked(cb);
+    await this.page.waitForLoadState('networkidle', { timeout: 4_000 }).catch(() => {});
   }
 
   /** Verifies all major filter accordions and sort controls render cleanly on /catalog. */

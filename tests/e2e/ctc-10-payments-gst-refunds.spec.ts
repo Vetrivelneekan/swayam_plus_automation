@@ -11,22 +11,155 @@ import { withAdminPage, withGuestPage, withLiveRolePage } from '@workflows/fullP
 test.describe('Module 10 · Paid Checkout Math, Payment Queues, Refunds & Finance RBAC', () => {
   test('[CTC-PAY-001] @smoke Paid course checkout math (Base + 18% GST) & Pay & continue trigger up to gateway redirect', async ({
     browser,
+    request,
   }, testInfo) => {
-    await withGuestPage(browser, testInfo, async (page) => {
+    const mailpit = new MailpitApi(request);
+    // Probe a protected Learner route (/dashboard) so expired sessions auto-refresh before visiting public /catalog.
+    await withLiveRolePage(browser, 'learner', STATIC_DATA.routes.dashboard, mailpit, testInfo, async (page) => {
       const catalog = new CatalogPage(page);
       await catalog.open();
       await catalog.filterByPrice('paid');
-      const paidCard = page.locator('main a[href*="/courses/"]').filter({ hasText: /₹\s*\d+/i }).first();
-      if (await paidCard.isVisible({ timeout: 8_000 }).catch(() => false)) {
-        await paidCard.click();
-        await expect(page.locator('main')).toContainText(/₹|gst|pay|register/i, { timeout: 15_000 });
-        const cta = page
-          .locator('main')
-          .getByRole('button', { name: /pay & continue|register|enrol|buy/i })
-          .or(page.locator('main').getByRole('link', { name: /pay|register/i }))
-          .first();
-        await expect(cta).toBeVisible({ timeout: 10_000 });
+
+      const genuinePaidCards = page
+        .locator('main a[href*="/courses/"]')
+        .filter({ hasText: /₹\s*\d+/i })
+        .filter({ hasNotText: /now free|\bfree\b|100% off/i });
+
+      const candidateHrefs: string[] = [];
+      for (let p = 0; p < 4 && candidateHrefs.length < 8; p++) {
+        await expect(page.locator('main a[href*="/courses/"]').first()).toBeVisible({ timeout: 12_000 });
+        const count = await genuinePaidCards.count();
+        for (let i = 0; i < count && candidateHrefs.length < 8; i++) {
+          const href = await genuinePaidCards.nth(i).getAttribute('href');
+          if (href && !candidateHrefs.includes(href)) candidateHrefs.push(href);
+        }
+        const nextPage = page.getByRole('button', { name: /next page/i }).first();
+        if (!(await nextPage.isVisible().catch(() => false)) || (await nextPage.isDisabled().catch(() => true))) break;
+        await nextPage.click();
+        await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
       }
+
+      // Prefer standard 2-step paid courses before multi-step custom-questionnaire (CADS/audit) courses.
+      candidateHrefs.sort((a, b) => Number(/cads|audit/i.test(a)) - Number(/cads|audit/i.test(b)));
+
+      let targetHref: string | null = null;
+      for (const href of candidateHrefs) {
+        await page.goto(href, { waitUntil: 'domcontentloaded' });
+        await expect(page.locator('main h1').first()).toBeVisible({ timeout: 15_000 });
+        await page.waitForLoadState('networkidle', { timeout: 4_000 }).catch(() => {});
+        const regBtn = page.locator('main').getByRole('button', { name: /register now|register|pay/i }).first();
+        if (await regBtn.isVisible().catch(() => false)) {
+          targetHref = href;
+          break;
+        }
+      }
+
+      expect(targetHref, 'At least one genuine Paid course with in-portal Register CTA must exist on /catalog').toBeTruthy();
+
+      // Open /register Step 1 -> Step 2 (Check your answers) and verify Base + 18% GST & Continue to payment CTA
+      const regBtn = page.locator('main').getByRole('button', { name: /register now|register|pay/i }).first();
+      await regBtn.click();
+      if (
+        !(await page
+          .waitForURL(/\/register/i, { timeout: 4_000 })
+          .then(() => true)
+          .catch(() => false))
+      ) {
+        await regBtn.click();
+      }
+      await expect(page).toHaveURL(/\/register/i, { timeout: 15_000 });
+
+      const nextBtn = page.locator('main').getByRole('button', { name: /^(?:next|continue|save & continue)$/i }).first();
+      const payTrigger = page
+        .locator('main')
+        .getByRole('button', { name: /continue to payment|pay & continue|proceed to pay/i })
+        .first();
+
+      await expect(nextBtn.or(payTrigger).first()).toBeVisible({ timeout: 20_000 });
+      for (let step = 0; step < 6; step++) {
+        await expect(payTrigger.or(nextBtn).first()).toBeVisible({ timeout: 15_000 });
+        if (await payTrigger.isVisible().catch(() => false)) break;
+        const headingBefore = await page.locator('main h1, main h2').allInnerTexts().catch(() => []);
+
+        // Fill any intermediate custom-section controls before advancing
+        const combos = page.locator('main [role="combobox"]');
+        for (let i = 0; i < (await combos.count()); i++) {
+          const c = combos.nth(i);
+          if ((await c.isVisible().catch(() => false)) && /select/i.test(await c.innerText().catch(() => ''))) {
+            await c.click();
+            await page.getByRole('option').first().click().catch(() => {});
+          }
+        }
+        const textareas = page.locator('main textarea');
+        for (let i = 0; i < (await textareas.count()); i++) {
+          const t = textareas.nth(i);
+          if ((await t.isVisible().catch(() => false)) && !(await t.inputValue().catch(() => ''))) {
+            await t.fill('Verification response for paid checkout');
+          }
+        }
+        const tels = page.locator('main input[type="tel"]');
+        for (let i = 0; i < (await tels.count()); i++) {
+          const el = tels.nth(i);
+          if ((await el.isVisible().catch(() => false)) && !(await el.inputValue().catch(() => ''))) {
+            await el.fill('9876543210');
+          }
+        }
+        const nums = page.locator('main input[type="number"]');
+        for (let i = 0; i < (await nums.count()); i++) {
+          const el = nums.nth(i);
+          if ((await el.isVisible().catch(() => false)) && !(await el.inputValue().catch(() => ''))) {
+            await el.fill('1');
+          }
+        }
+        const stepCbs = page.locator('main button[role="checkbox"], main input[type="checkbox"]');
+        for (let i = 0; i < (await stepCbs.count()); i++) {
+          const cb = stepCbs.nth(i);
+          const isChecked =
+            (await cb.getAttribute('aria-checked').catch(() => null)) === 'true' ||
+            (await cb.isChecked().catch(() => false));
+          if ((await cb.isVisible().catch(() => false)) && !isChecked) {
+            await cb.click();
+          }
+        }
+
+        if (await nextBtn.isVisible().catch(() => false)) {
+          await nextBtn.click();
+          await page
+            .waitForFunction(
+              (prev) => {
+                const hs = Array.from(document.querySelectorAll('main h1, main h2')).map((e) => e.textContent?.trim() || '');
+                return hs.join('|') !== prev.join('|') || /continue to payment|pay & continue|to pay/i.test(document.body.innerText);
+              },
+              headingBefore,
+              { timeout: 10_000 }
+            )
+            .catch(() => {});
+        } else {
+          break;
+        }
+      }
+
+      await page
+        .waitForFunction(() => !/loading…|getting the price/i.test(document.body.innerText), { timeout: 15_000 })
+        .catch(() => {});
+
+      await expect(page.locator('main')).toContainText(/to pay|course fee/i, { timeout: 15_000 });
+      await expect(page.locator('main')).toContainText(/gst.*18%|18%.*gst/i, { timeout: 15_000 });
+
+      const checkoutText = await page.locator('main').innerText();
+      expect(checkoutText).toMatch(/to pay|course fee/i);
+      expect(checkoutText).toMatch(/gst.*18%|18%.*gst/i);
+      expect(checkoutText).toMatch(/₹\s*[\d,]+/);
+      expect(checkoutText).not.toMatch(/\bNaN\b|\bundefined\b/);
+
+      const cbs = page.locator('main button[role="checkbox"], main input[type="checkbox"]');
+      if ((await cbs.count()) > 0 && (await cbs.first().isVisible().catch(() => false))) {
+        const checked = (await cbs.first().getAttribute('aria-checked')) === 'true' || (await cbs.first().isChecked().catch(() => false));
+        if (!checked) await cbs.first().click();
+      }
+
+      await expect(payTrigger).toBeVisible({ timeout: 12_000 });
+      await expect(payTrigger).toBeEnabled({ timeout: 10_000 });
     });
   });
 

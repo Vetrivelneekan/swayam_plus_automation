@@ -86,12 +86,18 @@ export class DashboardPage extends BasePage {
 
   /** Submits empty onboarding form and auto-waits for inline required-field validations. */
   async expectOnboardingValidationOnEmptySubmit(): Promise<void> {
+    await this.page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
     const saveBtn = this.page.getByRole('button', { name: /save|continue|submit|complete/i }).first();
-    await expect(saveBtn).toBeVisible();
+    await expect(saveBtn).toBeVisible({ timeout: 10_000 });
+    await expect(saveBtn).toBeEnabled({ timeout: 10_000 });
     await saveBtn.click();
-    await expect(
-      this.page.getByText(/first name is required|please fix the highlighted fields|must accept/i).first()
-    ).toBeVisible({ timeout: 10_000 });
+    const errText = this.page
+      .getByText(/first name is required|please fix the highlighted fields|must accept/i)
+      .first();
+    if (!(await this.isVisibleWithin(errText, 2_500))) {
+      await saveBtn.click();
+    }
+    await expect(errText).toBeVisible({ timeout: 10_000 });
   }
 
   async fillLearnerOnboarding(profile: LearnerProfileData): Promise<void> {
@@ -180,8 +186,15 @@ export class DashboardPage extends BasePage {
       .locator('main')
       .getByRole('button', { name: /turn on internships|set up|get started/i })
       .first();
+    const optedInMarker = this.page
+      .locator('main')
+      .getByText(/internships are on|no applications|your applications|edit internship profile|turn off internships|pause internships/i)
+      .first();
 
-    if (!(await startBtn.isVisible({ timeout: 5_000 }).catch(() => false))) {
+    // Wait for /dashboard/internships hydration so isVisible() does not silently skip the wizard.
+    await expect(startBtn.or(optedInMarker).first()).toBeVisible({ timeout: 15_000 });
+
+    if (!(await startBtn.isVisible().catch(() => false))) {
       // Already configured for static learner accounts
       return;
     }
@@ -241,6 +254,7 @@ export class DashboardPage extends BasePage {
 
     // Confirm opt-in persists across reload
     await this.page.reload({ waitUntil: 'domcontentloaded' });
+    await this.page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
     await expect(this.page.locator('main').getByRole('button', { name: /^turn on internships$/i })).toHaveCount(0);
   }
 
@@ -262,6 +276,7 @@ export class DashboardPage extends BasePage {
       .or(this.page.locator('main').getByRole('link', { name: /apply now|apply/i }))
       .first();
     await expect(applyBtn).toBeVisible({ timeout: 15_000 });
+    await expect(applyBtn).toBeEnabled({ timeout: 15_000 });
     await applyBtn.click();
 
     const sendBtn = this.page

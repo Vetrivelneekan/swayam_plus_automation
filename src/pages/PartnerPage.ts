@@ -537,7 +537,7 @@ export class PartnerPage extends BasePage {
 
     // 1. Create an API credential if "Create API credential" button is available and needed
     const credBtn = this.page.getByRole('button', { name: /create api credential/i }).first();
-    if (await credBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
+    if (await this.isVisibleWithin(credBtn, 5_000)) {
       await credBtn.click();
       const dlg = this.page.getByRole('dialog').first();
       await expect(dlg).toBeVisible({ timeout: 10_000 });
@@ -564,7 +564,7 @@ export class PartnerPage extends BasePage {
 
     // 2. Configure Learner sign-in (OIDC) if "Set up learner sign-in" CTA is shown
     const ssoBtn = this.page.getByRole('button', { name: /set up learner sign-in/i }).first();
-    if (await ssoBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
+    if (await this.isVisibleWithin(ssoBtn, 5_000)) {
       await ssoBtn.click();
       const dlg = this.page.getByRole('dialog').first();
       await expect(dlg).toBeVisible({ timeout: 10_000 });

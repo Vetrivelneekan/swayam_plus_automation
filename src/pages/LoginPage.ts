@@ -118,7 +118,7 @@ export class LoginPage extends BasePage {
         const recoveryBtn = this.page
           .getByRole('button', { name: /i've saved them|saved them.*continue/i })
           .first();
-        if (await recoveryBtn.isVisible({ timeout: 8_000 }).catch(() => false)) {
+        if (await this.isVisibleWithin(recoveryBtn, 8_000)) {
           const recoveryCodes = await extractRecoveryCodesFromPage(this.page);
           if (recoveryCodes.length > 0) {
             RunState.recordRecoveryCodes(role, email, recoveryCodes);

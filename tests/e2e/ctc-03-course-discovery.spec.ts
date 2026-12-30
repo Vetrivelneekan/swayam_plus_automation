@@ -86,23 +86,46 @@ test.describe('Module 03 · Course Discovery, Faceted Filters, GST & Detail Pari
       const freeCard = page.locator('main a[href*="/courses/"]').filter({ hasText: /free/i }).first();
       if (await freeCard.isVisible({ timeout: 6_000 }).catch(() => false)) {
         await freeCard.click();
-        await expect(page.locator('main')).toContainText(/free/i);
+        await expect(page).toHaveURL(/\/courses\//);
+        await expect(page.locator('main')).toContainText(/free/i, { timeout: 15_000 });
       }
+
+      // Paid filter (?paid=1) page 1 may start with ₹100 + 100%-scholarship ("now Free") test courses; locate a genuine Paid card.
+      let paidCard = page
+        .locator('main a[href*="/courses/"]')
+        .filter({ hasText: /₹\s*\d+/i })
+        .filter({ hasNotText: /now free|\bfree\b|100% off/i })
+        .first();
 
       await catalog.open();
       await catalog.filterByPrice('paid');
-      const paidCard = page.locator('main a[href*="/courses/"]').filter({ hasText: /₹\s*\d+/i }).first();
-      if (await paidCard.isVisible({ timeout: 8_000 }).catch(() => false)) {
-        const cardText = await paidCard.innerText();
-        const cardPriceMatch = cardText.match(/₹\s*([\d,]+)/);
-        await paidCard.click();
-        await expect(page).toHaveURL(/\/courses\//);
-        const detailText = await page.locator('main').innerText();
-        expect(detailText).toMatch(/gst|total|₹/i);
-        if (cardPriceMatch) {
-          const cardAmt = Number(cardPriceMatch[1].replace(/,/g, ''));
-          expect(detailText).toContain(cardAmt.toLocaleString('en-IN'));
-        }
+      for (let p = 0; p < 4; p++) {
+        await expect(page.locator('main a[href*="/courses/"]').first()).toBeVisible({ timeout: 12_000 });
+        if ((await paidCard.count()) > 0 && (await paidCard.isVisible().catch(() => false))) break;
+        const nextPage = page.getByRole('button', { name: /next page/i }).first();
+        if (!(await nextPage.isVisible().catch(() => false)) || (await nextPage.isDisabled().catch(() => true))) break;
+        await nextPage.click();
+        await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
+      }
+
+      if ((await paidCard.count()) === 0) {
+        await catalog.open();
+        await catalog.filterByPrice('paid');
+        paidCard = page.locator('main a[href*="/courses/"]').filter({ hasText: /₹\s*\d+/i }).first();
+      }
+
+      await expect(paidCard).toBeVisible({ timeout: 10_000 });
+      const cardText = await paidCard.innerText();
+      const cardPriceMatch = cardText.match(/₹\s*([\d,]+)/);
+      await paidCard.click();
+      await expect(page).toHaveURL(/\/courses\//);
+      await expect(page.locator('main h1').first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('main')).toContainText(/₹|gst|total/i, { timeout: 15_000 });
+      const detailText = await page.locator('main').innerText();
+      expect(detailText).toMatch(/gst|total|₹/i);
+      if (cardPriceMatch) {
+        const cardAmt = Number(cardPriceMatch[1].replace(/,/g, ''));
+        expect(detailText).toContain(cardAmt.toLocaleString('en-IN'));
       }
     });
   });

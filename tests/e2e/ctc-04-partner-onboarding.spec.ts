@@ -15,8 +15,14 @@ test.describe('Module 04 · Partner Onboarding, Due Diligence, SLA & MOU', () =>
   }, testInfo) => {
     await withGuestPage(browser, testInfo, async (page) => {
       await page.goto(STATIC_DATA.routes.eoiPartner, { waitUntil: 'domcontentloaded' });
-      await page.locator('main').getByRole('button', { name: /^next/i }).first().click();
-      await expect(page.getByText(/required|enter|please/i).first()).toBeVisible({ timeout: 8_000 });
+      await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
+      const nextBtn = page.locator('main').getByRole('button', { name: /^next/i }).first();
+      await expect(nextBtn).toBeVisible({ timeout: 10_000 });
+      await nextBtn.click();
+      const reqErr = page.getByText(/required|enter|please/i).first();
+      const shown = await reqErr.waitFor({ state: 'visible', timeout: 2_500 }).then(() => true).catch(() => false);
+      if (!shown) await nextBtn.click();
+      await expect(reqErr).toBeVisible({ timeout: 8_000 });
 
       await page.getByPlaceholder(/indian institute/i).or(page.locator('main input').first()).first().fill('Test Validation Partner');
       await page.locator('main textarea').first().fill('10 Innovation Road Chennai');

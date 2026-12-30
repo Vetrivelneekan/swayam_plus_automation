@@ -23,6 +23,14 @@ export class BasePage {
     await this.page.goto(route, { waitUntil: 'domcontentloaded' });
   }
 
+  /** Reliable replacement for Playwright's deprecated locator.isVisible({ timeout }) which returns immediately. */
+  async isVisibleWithin(locator: Locator, timeoutMs: number): Promise<boolean> {
+    return locator
+      .waitFor({ state: 'visible', timeout: timeoutMs })
+      .then(() => true)
+      .catch(() => false);
+  }
+
   async expectHeading(name: string | RegExp): Promise<void> {
     await expect(this.page.getByRole('heading', { name }).first()).toBeVisible();
   }

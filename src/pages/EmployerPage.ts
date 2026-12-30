@@ -91,7 +91,7 @@ export class EmployerPage extends BasePage {
     const originalUrl = await website.inputValue();
     await website.fill('javascript:alert(1)');
     await this.page.locator('main').getByRole('button', { name: /save details/i }).first().click();
-    const hasMsg = await this.page.getByText(/valid.*url|https?|invalid|website/i).first().isVisible({ timeout: 5_000 }).catch(() => false);
+    const hasMsg = await this.isVisibleWithin(this.page.getByText(/valid.*url|https?|invalid|website/i).first(), 5_000);
     const nativeInvalid = await website.evaluate((el: HTMLInputElement) => !el.checkValidity()).catch(() => false);
     expect(hasMsg || nativeInvalid).toBe(true);
     await website.fill(originalUrl || 'https://example.com');

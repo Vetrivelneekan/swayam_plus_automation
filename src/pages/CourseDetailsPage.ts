@@ -59,7 +59,16 @@ export class CourseDetailsPage extends BasePage {
     await expect(nativeBtn.or(redirectCta).first()).toBeVisible({ timeout: 20_000 });
 
     if (await nativeBtn.isVisible().catch(() => false)) {
+      // Wait briefly for Next.js button hydration so the first click triggers router navigation reliably.
+      await this.page.waitForLoadState('networkidle', { timeout: 4_000 }).catch(() => {});
       await nativeBtn.click();
+      const navigated = await this.page
+        .waitForURL(/\/(?:register|login)/i, { timeout: 5_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!navigated && (await nativeBtn.isVisible().catch(() => false))) {
+        await nativeBtn.click();
+      }
       return 'native';
     }
     return 'redirect';
@@ -95,26 +104,50 @@ export class CourseDetailsPage extends BasePage {
     await expect(this.page).toHaveURL(/\/register/i, { timeout: 15_000 });
 
     const alreadyRegistered = this.page.getByText(/you're registered|already enrolled/i).first();
+    const confirmBtn = this.page
+      .locator('main')
+      .getByRole('button', { name: /complete registration|confirm registration|confirm|submit|register/i })
+      .first();
+    const nextBtn = this.page
+      .locator('main')
+      .getByRole('button', { name: /^(?:next|continue|save & continue)$/i })
+      .first();
+
+    // Playwright's locator.isVisible() ignores timeouts and returns immediately; wait for hydration first.
+    await expect(alreadyRegistered.or(confirmBtn).or(nextBtn).first()).toBeVisible({ timeout: 20_000 });
+
     if (await alreadyRegistered.isVisible().catch(() => false)) {
       return;
     }
 
     // Advance step-by-step (Confirm details -> optional custom sections -> Check your answers)
-    const confirmBtn = this.page
-      .getByRole('button', { name: /complete registration|confirm registration|confirm|submit|register/i })
-      .first();
-    const nextBtn = this.page
-      .getByRole('button', { name: /^(?:next|continue|save & continue)$/i })
-      .first();
-
-    for (let step = 0; step < 5; step++) {
+    for (let step = 0; step < 6; step++) {
+      await expect(alreadyRegistered.or(confirmBtn).or(nextBtn).first()).toBeVisible({ timeout: 15_000 });
+      if (await alreadyRegistered.isVisible().catch(() => false)) return;
       if (await confirmBtn.isVisible().catch(() => false)) break;
-      if (await nextBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-        await nextBtn.click();
-        await this.page.waitForLoadState('networkidle', { timeout: 4_000 }).catch(() => {});
-      } else {
-        break;
+
+      const stepHeadingBefore = await this.page.locator('main h1, main h2').allInnerTexts().catch(() => []);
+      const stepCbs = this.page.locator('main button[role="checkbox"], main input[type="checkbox"]');
+      const stepCbCount = await stepCbs.count();
+      for (let i = 0; i < stepCbCount; i++) {
+        const cb = stepCbs.nth(i);
+        if (await cb.isVisible().catch(() => false)) {
+          await this.ensureChecked(cb);
+        }
       }
+
+      await expect(nextBtn).toBeEnabled({ timeout: 10_000 });
+      await nextBtn.click();
+      await this.page
+        .waitForFunction(
+          (prev) => {
+            const headings = Array.from(document.querySelectorAll('main h1, main h2')).map((e) => e.textContent?.trim() || '');
+            return headings.join('|') !== prev.join('|') || /confirm registration|complete registration/i.test(document.body.innerText);
+          },
+          stepHeadingBefore,
+          { timeout: 10_000 }
+        )
+        .catch(() => {});
     }
 
     // Wait for dynamic price calculation ("Getting the price…") and declaration checkboxes
@@ -132,6 +165,7 @@ export class CourseDetailsPage extends BasePage {
     }
 
     await expect(confirmBtn).toBeVisible({ timeout: 15_000 });
+    await expect(confirmBtn).toBeEnabled({ timeout: 10_000 });
     await confirmBtn.click();
 
     await expect(

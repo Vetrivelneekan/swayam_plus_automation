@@ -28,7 +28,7 @@ export class AdminPage extends BasePage {
   async openPartnerConfig(partnerSlug: string): Promise<void> {
     await this.goto(`/admin/partners/${encodeURIComponent(partnerSlug)}?tab=config`);
     const marker = this.page.getByText(/in-portal enrollment/i).first();
-    if (!(await marker.isVisible({ timeout: 4_000 }).catch(() => false))) {
+    if (!(await this.isVisibleWithin(marker, 4_000))) {
       const configTab = this.page.getByRole('tab', { name: /^config$/i }).first();
       if (await configTab.isVisible().catch(() => false)) {
         await configTab.click();
@@ -404,7 +404,7 @@ export class AdminPage extends BasePage {
       await approvedTab.click();
       const approvedRow = this.page.locator('tbody tr').filter({ hasText: new RegExp(courseTitle, 'i') }).first();
       const courseLink = approvedRow.locator('a[href*="/admin/courses/"]').first();
-      if (await courseLink.isVisible({ timeout: 5_000 }).catch(() => false)) {
+      if (await this.isVisibleWithin(courseLink, 5_000)) {
         const href = (await courseLink.getAttribute('href')) ?? '';
         const slug = href.split('/').filter(Boolean).pop();
         if (slug) return slug;
@@ -499,7 +499,7 @@ export class AdminPage extends BasePage {
       .locator('main a[href*="/admin/agencies/"]')
       .filter({ hasText: agencyName })
       .first();
-    if (await link.isVisible({ timeout: 10_000 }).catch(() => false)) {
+    if (await this.isVisibleWithin(link, 10_000)) {
       await link.click();
     } else {
       const row = this.page.locator('main tr, main article').filter({ hasText: agencyName }).first();
