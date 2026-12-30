@@ -33,6 +33,101 @@ const SUITES = {
     project: 'learner',
     requiresAdmin: false,
   },
+  full: {
+    label: 'FULL PLATFORM COVERAGE · Public/Auth/RBAC + Partner/PIC Full + Employer Full + Learner Full + Negatives',
+    project: 'full',
+    requiresAdmin: false,
+  },
+  rbac: {
+    label: 'PUBLIC, AUTH NEGATIVES & CROSS-ROLE RBAC MATRIX',
+    project: 'rbac',
+    requiresAdmin: false,
+  },
+  'partner-full': {
+    label: 'PARTNER & PIC FULL MODULES, SUB-TABS & NEGATIVE MATRIX',
+    project: 'partner-full',
+    requiresAdmin: false,
+  },
+  'employer-full': {
+    label: 'EMPLOYER FULL MODULES, TALENT SEARCH, ORG LOCK & NEGATIVE MATRIX',
+    project: 'employer-full',
+    requiresAdmin: false,
+  },
+  'learner-full': {
+    label: 'LEARNER FULL DASHBOARD, PROFILE, CATALOG & INTERNSHIP NEGATIVES',
+    project: 'learner-full',
+    requiresAdmin: false,
+  },
+  'admin-full': {
+    label: 'ADMIN FULL CONSOLE · All 9 Routes & Governance Sub-Tabs',
+    project: 'admin-full',
+    requiresAdmin: true,
+  },
+  'preprod-full': {
+    label: 'PREPROD FULL GAP, NEGATIVE, NODAL (/agency) & 6-ROLE RBAC SUITE',
+    project: 'preprod-full',
+    requiresAdmin: true,
+  },
+  smoke: {
+    label: 'SMOKE SUITE · 3-Pillar + Nodal + PIC + RBAC Core Gates',
+    project: 'smoke',
+    requiresAdmin: false,
+  },
+  sanity: {
+    label: 'SANITY & NEGATIVE SECURITY MATRIX · Auth/OTP/2FA/Forms/Opt-Out',
+    project: 'sanity',
+    requiresAdmin: false,
+  },
+  regression: {
+    label: 'PARAMETERIZED REGRESSION MATRIX · Filters, Picklists, DPDP & RBAC',
+    project: 'regression',
+    requiresAdmin: false,
+  },
+  'admin-regression': {
+    label: 'ADMIN GOVERNANCE REGRESSION SUITE',
+    project: 'admin-regression',
+    requiresAdmin: true,
+  },
+  'partner-regression': {
+    label: 'EXPANDED PARTNER + PIC + NODAL PILLAR REGRESSION SUITE',
+    project: 'partner-regression',
+    requiresAdmin: false,
+  },
+  'employer-regression': {
+    label: 'EXPANDED EMPLOYER PILLAR REGRESSION SUITE',
+    project: 'employer-regression',
+    requiresAdmin: false,
+  },
+  'learner-regression': {
+    label: 'EXPANDED LEARNER + CATALOG + PUBLIC PILLAR REGRESSION SUITE',
+    project: 'learner-regression',
+    requiresAdmin: false,
+  },
+  'pillar-regression': {
+    label: 'ALL 3-PILLAR EXPANDED REGRESSION SUITES (Partner/PIC/Nodal + Employer + Learner)',
+    project: 'pillar-regression',
+    requiresAdmin: false,
+  },
+  ctc: {
+    label: 'UNIFIED 305-TC CONSOLIDATED MASTER SUITE (3 Pillars + All 12 CTC Modules)',
+    project: 'ctc',
+    requiresAdmin: true,
+  },
+  'ctc-smoke': {
+    label: 'CONSOLIDATED CTC SMOKE SUITE (@smoke P1 Core Journeys + Critical Gates)',
+    project: 'ctc-smoke',
+    requiresAdmin: true,
+  },
+  'ctc-sanity': {
+    label: 'CONSOLIDATED CTC SANITY SUITE (@sanity Negatives, RBAC, Boundaries & Rules)',
+    project: 'ctc-sanity',
+    requiresAdmin: true,
+  },
+  'ctc-regression': {
+    label: 'CONSOLIDATED CTC REGRESSION SUITE (@regression Deep Portal, NFR & Perf)',
+    project: 'ctc-regression',
+    requiresAdmin: true,
+  },
 };
 
 function parseCliArgs() {
@@ -66,14 +161,31 @@ function parseCliArgs() {
   return out;
 }
 
-function isAdminAuthValid() {
+async function isAdminAuthValid(baseUrl) {
   const adminAuth = path.resolve(process.cwd(), 'playwright', '.auth', 'admin.json');
   if (!fs.existsSync(adminAuth)) return false;
   try {
     const parsed = JSON.parse(fs.readFileSync(adminAuth, 'utf8'));
     const session = (parsed.cookies ?? []).find((c) => c.name === 'sp_session');
     if (!session) return false;
-    return !session.expires || session.expires * 1000 > Date.now() + 60_000;
+    if (session.expires && session.expires * 1000 <= Date.now() + 60_000) return false;
+    const cookieHeader = (parsed.cookies ?? []).map((c) => `${c.name}=${c.value}`).join('; ');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8_000);
+    try {
+      const res = await fetch(`${baseUrl}/admin`, {
+        headers: { Cookie: cookieHeader },
+        redirect: 'manual',
+        signal: ctrl.signal,
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location') ?? '';
+        if (/\/login/i.test(loc) || /stale=1/i.test(loc)) return false;
+      }
+      return res.status < 400;
+    } finally {
+      clearTimeout(timer);
+    }
   } catch {
     return false;
   }
@@ -120,9 +232,10 @@ async function main() {
   if (headless === null) headless = false;
   if (slowMo === null) slowMo = headless ? 0 : 250;
 
+  const baseUrl = (process.env.BASE_URL ?? 'https://preprod.swayamplus.education.gov.in').replace(/\/+$/, '');
   // Fail fast with helpful instruction before creating fresh Partner/Employer if Admin session expired
-  if (SUITES[suiteKey].requiresAdmin && !isAdminAuthValid()) {
-    console.error('\n[AUTH REQUIRED] Admin session (playwright/.auth/admin.json) is missing or expired.');
+  if (SUITES[suiteKey].requiresAdmin && !(await isAdminAuthValid(baseUrl))) {
+    console.error('\n[AUTH REQUIRED] Admin session (playwright/.auth/admin.json) is missing or expired (server rejected stale cookie).');
     console.error('Run `npm run auth:admin` first (email OTP via Mailpit is automatic; enter 6-digit Authenticator code).\n');
     process.exit(1);
   }
@@ -159,6 +272,8 @@ async function main() {
 
   const pwCli = path.resolve(process.cwd(), 'node_modules', '@playwright', 'test', 'cli.js');
   const pwArgs = ['test', `--project=${SUITES[suiteKey].project}`, '--workers=1', '--retries=0'];
+  const grepFlag = process.argv.find((a) => a.startsWith('--grep='));
+  if (grepFlag) pwArgs.push(grepFlag);
   const child = spawn(process.execPath, [pwCli, ...pwArgs], {
     env,
     stdio: 'inherit',

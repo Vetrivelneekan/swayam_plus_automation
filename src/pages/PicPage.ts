@@ -24,4 +24,25 @@ export class PicPage extends BasePage {
     await card.getByRole('button', { name: /^accept$/i }).click();
     await expect(this.page.getByText(/accepted by pic/i).first()).toBeVisible();
   }
+
+  /** Accepts all field changes on a live course change request on /pic and submits PIC verdict. */
+  async acceptCourseChangeVerdict(courseTitle: string): Promise<void> {
+    await this.openConsole();
+    const card = this.page
+      .locator('main article, main section, main div')
+      .filter({ hasText: courseTitle })
+      .filter({ has: this.page.getByRole('button', { name: /Submit review/i }) })
+      .last();
+    const acceptRadios = card.getByRole('radio', { name: /^Accept$/i });
+    await expect(acceptRadios.first()).toBeVisible({ timeout: 15_000 });
+
+    const count = await acceptRadios.count();
+    for (let i = 0; i < count; i++) {
+      await acceptRadios.nth(i).click();
+    }
+    const submitBtn = card.getByRole('button', { name: /Submit review/i }).first();
+    await expect(submitBtn).toBeEnabled({ timeout: 10_000 });
+    await submitBtn.click();
+    await expect(this.page.getByText(/awaiting admin release/i).first()).toBeVisible({ timeout: 15_000 });
+  }
 }

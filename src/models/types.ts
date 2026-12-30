@@ -102,6 +102,7 @@ export interface RunAccountEntry {
   email: string;
   mode: 'fresh' | 'static';
   slug?: string;
+  recoveryCodes?: string[];
   createdAt: string;
   notes?: string;
 }

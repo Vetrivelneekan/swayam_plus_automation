@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { RunAccountEntry, RunEntityEntry, RunStateData } from '@models/types';
+import type { RunAccountEntry, RunEntityEntry, RunStateData, UserRole } from '@models/types';
 
 const REPORTS_DIR = path.resolve(process.cwd(), 'reports');
 const STATE_FILE = path.join(REPORTS_DIR, 'run-state-latest.json');
@@ -47,11 +47,41 @@ export class RunState {
     const existingIdx = state.accounts.findIndex(
       (a) => a.role === entry.role && a.email.toLowerCase() === entry.email.toLowerCase()
     );
-    const full: RunAccountEntry = { ...entry, createdAt: new Date().toISOString() };
+    const prevCodes = existingIdx >= 0 ? state.accounts[existingIdx].recoveryCodes : undefined;
+    const full: RunAccountEntry = {
+      ...entry,
+      ...(entry.recoveryCodes?.length ? { recoveryCodes: entry.recoveryCodes } : prevCodes?.length ? { recoveryCodes: prevCodes } : {}),
+      createdAt: new Date().toISOString(),
+    };
     if (existingIdx >= 0) {
       state.accounts[existingIdx] = full;
     } else {
       state.accounts.push(full);
+    }
+    fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+  }
+
+  static recordRecoveryCodes(role: UserRole, email: string, recoveryCodes: string[]): void {
+    const clean = Array.from(new Set(recoveryCodes.map((c) => c.trim()).filter(Boolean)));
+    if (!clean.length) return;
+    const state = this.loadOrInit();
+    const existingIdx = state.accounts.findIndex(
+      (a) => a.role === role && (!email || a.email.toLowerCase() === email.toLowerCase())
+    );
+    if (existingIdx >= 0) {
+      state.accounts[existingIdx] = {
+        ...state.accounts[existingIdx],
+        recoveryCodes: clean,
+      };
+    } else {
+      state.accounts.push({
+        role,
+        email,
+        mode: 'fresh',
+        recoveryCodes: clean,
+        createdAt: new Date().toISOString(),
+        notes: 'Captured during 2FA setup',
+      });
     }
     fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
   }

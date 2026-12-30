@@ -23,7 +23,7 @@ test.describe.serial('E2E · Exclusive Employer -> Internship -> Learner Apply -
   let employerInfo: EmployerSessionInfo;
   let publishedInternship: PublishedInternshipInfo;
 
-  test('[REQ-EMP-001] Become Employer (/eoi/employer 4 PDFs -> Admin Onboard -> Talent Search -> 2FA)', async ({
+  test('[REQ-EMP-001] [CTC-INT-001,CTC-INT-003,CTC-INT-005,CTC-INT-009,CTC-INT-012,CTC-INT-017,CTC-INT-048,CTC-AUTH-012,CTC-AUTH-018,CTC-PUB-006] @smoke Become Employer (/eoi/employer 4 PDFs -> Admin Onboard -> Talent Search -> 2FA)', async ({
     browser,
     request,
   }) => {
@@ -32,7 +32,7 @@ test.describe.serial('E2E · Exclusive Employer -> Internship -> Learner Apply -
     expect(employerInfo.employerSlug).toBeTruthy();
   });
 
-  test('[REQ-EMP-002] Create 5-section Internship listing -> Admin Approve & Publish live', async ({
+  test('[REQ-EMP-002] [CTC-INT-014,CTC-INT-042,CTC-INT-033] @smoke Create 5-section Internship listing -> Admin Approve & Publish live', async ({
     browser,
     request,
   }) => {
@@ -41,7 +41,7 @@ test.describe.serial('E2E · Exclusive Employer -> Internship -> Learner Apply -
     expect(publishedInternship.listing.title).toBeTruthy();
   });
 
-  test('[REQ-EMP-003] Fresh Learner turns on internships & applies -> Employer Shortlists, Reveals Contact & Offers', async ({
+  test('[REQ-EMP-003] [CTC-INT-028,CTC-INT-032,CTC-INT-039,CTC-INT-043,CTC-INT-047,CTC-INT-057] @smoke Fresh Learner turns on internships & applies -> Employer Shortlists, Reveals Contact & Offers', async ({
     browser,
     request,
   }) => {
