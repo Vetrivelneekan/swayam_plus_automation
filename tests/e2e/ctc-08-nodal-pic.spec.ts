@@ -44,7 +44,8 @@ test.describe('Module 08 · Nodal Agency Lifecycle, RPL Rules, Delete Guards & P
       const dlg = page.getByRole('dialog');
       await expect(dlg).toBeVisible({ timeout: 10_000 });
 
-      await dlg.getByLabel(/name|agency/i).first().fill('Validation Nodal Agency');
+      const uniqueAgencyName = `Validation Nodal Agency ${Date.now()}`;
+      await dlg.getByLabel(/name|agency/i).first().fill(uniqueAgencyName);
       const scopeBox = dlg.locator('textarea').first();
       if (await scopeBox.isVisible().catch(() => false)) {
         await scopeBox.fill('This authority judges prior learning outcomes across institutions.');
@@ -53,11 +54,32 @@ test.describe('Module 08 · Nodal Agency Lifecycle, RPL Rules, Delete Guards & P
       const phone = dlg.getByLabel(/phone|mobile|contact number/i).first();
       if (await phone.isVisible().catch(() => false)) {
         await phone.fill('abcdefghij');
-        await dlg.getByRole('button', { name: /create|submit|save/i }).first().click();
-        await expect(
-          dlg.getByText(/valid.*phone|digits|10|invalid|phone/i).first(),
-          'Agency modal must reject purely alphabetic contact number abcdefghij (DEF-146)'
-        ).toBeVisible({ timeout: 6_000 });
+        const createBtn = dlg.getByRole('button', { name: /create agency|create|submit|save/i }).first();
+        const postPromise = page
+          .waitForResponse(
+            (r) => r.url().includes('/api/v1/partner/agencies') && r.request().method() === 'POST',
+            { timeout: 6_000 }
+          )
+          .catch(() => null);
+        await createBtn.click();
+        const postRes = await postPromise;
+
+        // Wait briefly for either inline modal validation or an external page toast/alert.
+        const errLocator = dlg
+          .getByText(/valid.*phone|digits|10|invalid|phone|numeric/i)
+          .or(page.locator('[role="alert"], [role="status"], [data-sonner-toast]').filter({ hasText: /valid.*phone|digits|10|invalid|phone|numeric|error/i }))
+          .first();
+        const hasValidationError = await errLocator.isVisible({ timeout: 3_000 }).catch(() => false);
+        const postStatus = postRes?.status() ?? null;
+
+        expect(
+          postStatus === null || postStatus >= 400,
+          `Agency API must reject purely alphabetic contact number "abcdefghij" (DEF-146), but POST /api/v1/partner/agencies returned ${postStatus} for "${uniqueAgencyName}".`
+        ).toBe(true);
+        expect(
+          hasValidationError,
+          'Agency modal/toast must display a validation error after clicking Create agency with alphabetic contact number "abcdefghij" (DEF-146).'
+        ).toBe(true);
       }
       await page.keyboard.press('Escape');
     });
