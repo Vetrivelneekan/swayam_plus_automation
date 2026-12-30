@@ -495,10 +495,20 @@ export class AdminPage extends BasePage {
   /** 1-click Nodal Agency activation (NO confirm modal, 0 emails — KT Section 04). */
   async activateAgencyOneClick(agencyName: string): Promise<void> {
     await this.openAgencies();
-    const row = this.page.locator('tr, article, div').filter({ hasText: agencyName }).first();
-    await expect(row).toBeVisible();
-    await row.click();
-    await this.page.getByRole('button', { name: /activate agency/i }).first().click();
+    const link = this.page
+      .locator('main a[href*="/admin/agencies/"]')
+      .filter({ hasText: agencyName })
+      .first();
+    if (await link.isVisible({ timeout: 10_000 }).catch(() => false)) {
+      await link.click();
+    } else {
+      const row = this.page.locator('main tr, main article').filter({ hasText: agencyName }).first();
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      await row.locator('a').first().click().catch(async () => row.click());
+    }
+    const activateBtn = this.page.getByRole('button', { name: /activate agency|activate/i }).first();
+    await expect(activateBtn).toBeVisible({ timeout: 15_000 });
+    await activateBtn.click();
     await expect(this.page.getByText(/\bactive\b/i).first()).toBeVisible({ timeout: 15_000 });
   }
 

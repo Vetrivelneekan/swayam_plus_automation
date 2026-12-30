@@ -23,6 +23,10 @@
     "employer:regression": "node scripts/run-checklist.mjs --suite=employer-regression --headed --slowmo=250",
     "learner:regression": "node scripts/run-checklist.mjs --suite=learner-regression --headed --slowmo=250",
     "pillar:regression": "node scripts/run-checklist.mjs --suite=pillar-regression --headed --slowmo=250",
+    "ctc": "node scripts/run-checklist.mjs --suite=ctc --headed --slowmo=250",
+    "ctc:smoke": "node scripts/run-checklist.mjs --suite=ctc-smoke --headed --slowmo=250",
+    "ctc:sanity": "node scripts/run-checklist.mjs --suite=ctc-sanity --headed --slowmo=250",
+    "ctc:regression": "node scripts/run-checklist.mjs --suite=ctc-regression --headed --slowmo=250",
     "auth:admin": "node scripts/auth-role-interactive.mjs admin",
     "typecheck": "tsc --noEmit"
   },

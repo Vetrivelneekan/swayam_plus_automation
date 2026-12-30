@@ -501,18 +501,24 @@ export class PartnerPage extends BasePage {
     ).toBeVisible({ timeout: 20_000 });
   }
 
-  /** Creates a Nodal Agency from /partner/agencies (6 fields, 0 uploads — KT Guide Section 04). */
+  /** Creates a Nodal Agency from /partner/agencies (KT Guide Section 04). */
   async createNodalAgency(agency: {
     name: string;
     email: string;
     phone: string;
     contactName: string;
+    scope?: string;
   }): Promise<void> {
     await this.openAgencies();
     await this.page.getByRole('button', { name: /onboard|add.*agency|new agency/i }).first().click();
-    await expect(this.page.getByRole('dialog')).toBeVisible();
-    await this.page.getByLabel(/agency name|organisation name|name/i).first().fill(agency.name);
-    await this.page.getByLabel(/email/i).first().fill(agency.email);
+    const dlg = this.page.getByRole('dialog');
+    await expect(dlg).toBeVisible();
+    await dlg.getByLabel(/agency name|organisation name|name/i).first().fill(agency.name);
+    const scopeBox = dlg.locator('textarea').first();
+    if (await scopeBox.isVisible().catch(() => false)) {
+      await scopeBox.fill(agency.scope ?? 'Prior learning assessment and industry credit verification.');
+    }
+    await dlg.getByLabel(/email/i).first().fill(agency.email);
     const phone = this.page.getByLabel(/phone|mobile/i).first();
     if (await phone.isVisible().catch(() => false)) await phone.fill(agency.phone);
     const spoc = this.page.getByLabel(/contact|person|spoc/i).first();

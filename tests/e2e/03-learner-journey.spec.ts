@@ -18,7 +18,7 @@ import {
 test.describe.serial('E2E · Exclusive Learner Journey (Course Enroll + Internship Apply)', () => {
   let learnerSession: Awaited<ReturnType<typeof createOrReuseLearnerSession>>;
 
-  test('[REQ-LRN-001] Guest auth guards, Mailpit OTP login, Onboarding validations & Profile check', async ({
+  test('[REQ-LRN-001] [CTC-PUB-001,CTC-PUB-009,CTC-AUTH-001,CTC-AUTH-003,CTC-AUTH-004,CTC-AUTH-005] @smoke Guest auth guards, Mailpit OTP login, Onboarding validations & Profile check', async ({
     browser,
     request,
   }) => {
@@ -30,7 +30,7 @@ test.describe.serial('E2E · Exclusive Learner Journey (Course Enroll + Internsh
     expect(learnerSession.learner.email).toBeTruthy();
   });
 
-  test('[REQ-LRN-002] Discover & enroll in Partner course -> verify Continue learning & Partner LMS redirect', async () => {
+  test('[REQ-LRN-002] [CTC-CAT-001,CTC-CAT-005,CTC-LRN-009,CTC-LRN-011] @smoke Discover & enroll in Partner course -> verify Continue learning & Partner LMS redirect', async () => {
     const cachedCourse = AccountStore.load().lastCourse;
     const targetCourse = cachedCourse?.title
       ? { title: cachedCourse.title, slug: cachedCourse.slug }
@@ -40,7 +40,7 @@ test.describe.serial('E2E · Exclusive Learner Journey (Course Enroll + Internsh
     expect(redirectUrl).toMatch(/^https?:\/\//i);
   });
 
-  test('[REQ-LRN-003] Turn on internships (3-step wizard + Resume) & apply to Employer internship', async () => {
+  test('[REQ-LRN-003] [CTC-INT-028,CTC-INT-032,CTC-INT-033] @smoke Turn on internships (3-step wizard + Resume) & apply to Employer internship', async () => {
     try {
       const targetInternship = AccountStore.load().lastInternship?.title || Env.liveInternshipTitle;
       await optInInternshipsAndApply(learnerSession.page, learnerSession.learner.runCode, targetInternship);

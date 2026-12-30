@@ -82,7 +82,10 @@ export class LoginPage extends BasePage {
     const otp = await mailpit.waitForOtp(email, requestedAt);
     await this.enterSixDigitCode(otp);
 
-    const verifyBtn = this.page.getByRole('button', { name: /verify|continue|sign in|login|submit/i }).first();
+    const verifyBtn = this.page
+      .getByRole('button', { name: /verify & login|verify and login|verify|continue|submit/i })
+      .or(this.page.locator('form button[type="submit"]'))
+      .last();
     if (await verifyBtn.isVisible().catch(() => false)) {
       await verifyBtn.click();
     }
@@ -133,7 +136,12 @@ export class LoginPage extends BasePage {
             }).generate()
           : await resolveTotpCode(role, email);
         await this.enterSixDigitCode(totpCode);
-        await this.page.getByRole('button', { name: /verify|login|sign in|continue/i }).first().click();
+        await this.page
+          .locator('button[type="submit"]')
+          .filter({ hasText: /verify|turn on|enable|login/i })
+          .or(this.page.getByRole('button', { name: /verify & login|turn on 2fa/i }))
+          .last()
+          .click();
       }
     }
 

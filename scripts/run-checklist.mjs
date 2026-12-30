@@ -108,6 +108,26 @@ const SUITES = {
     project: 'pillar-regression',
     requiresAdmin: false,
   },
+  ctc: {
+    label: 'UNIFIED 305-TC CONSOLIDATED MASTER SUITE (3 Pillars + All 12 CTC Modules)',
+    project: 'ctc',
+    requiresAdmin: true,
+  },
+  'ctc-smoke': {
+    label: 'CONSOLIDATED CTC SMOKE SUITE (@smoke P1 Core Journeys + Critical Gates)',
+    project: 'ctc-smoke',
+    requiresAdmin: true,
+  },
+  'ctc-sanity': {
+    label: 'CONSOLIDATED CTC SANITY SUITE (@sanity Negatives, RBAC, Boundaries & Rules)',
+    project: 'ctc-sanity',
+    requiresAdmin: true,
+  },
+  'ctc-regression': {
+    label: 'CONSOLIDATED CTC REGRESSION SUITE (@regression Deep Portal, NFR & Perf)',
+    project: 'ctc-regression',
+    requiresAdmin: true,
+  },
 };
 
 function parseCliArgs() {
@@ -252,6 +272,8 @@ async function main() {
 
   const pwCli = path.resolve(process.cwd(), 'node_modules', '@playwright', 'test', 'cli.js');
   const pwArgs = ['test', `--project=${SUITES[suiteKey].project}`, '--workers=1', '--retries=0'];
+  const grepFlag = process.argv.find((a) => a.startsWith('--grep='));
+  if (grepFlag) pwArgs.push(grepFlag);
   const child = spawn(process.execPath, [pwCli, ...pwArgs], {
     env,
     stdio: 'inherit',

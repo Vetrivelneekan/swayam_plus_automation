@@ -112,7 +112,16 @@ class CustomReporter implements Reporter {
 
   onTestEnd(test: TestCase, result: TestResult): void {
     this.finishedTests += 1;
-    const reqMatches = [...test.title.matchAll(/\[(REQ-[A-Z0-9-]+|TC-[A-Z0-9-]+)\]/g)].map((m) => m[1]);
+    const reqMatches = [
+      ...new Set([
+        ...[...test.title.matchAll(/\[((?:REQ|TC|OJT|CTC)-[A-Z0-9-]+(?:\s*,\s*(?:REQ|TC|OJT|CTC)-[A-Z0-9-]+)*)\]/g)]
+          .flatMap((m) => m[1].split(',').map((s) => s.trim())),
+        ...(this.testStepsMap.get(test.id) ?? []).flatMap((st) =>
+          [...st.title.matchAll(/\[((?:REQ|TC|OJT|CTC)-[A-Z0-9-]+(?:\s*,\s*(?:REQ|TC|OJT|CTC)-[A-Z0-9-]+)*)\]/g)]
+            .flatMap((m) => m[1].split(',').map((s) => s.trim()))
+        ),
+      ]),
+    ];
     const savedScreenshots: string[] = [];
 
     for (const att of result.attachments) {
@@ -160,9 +169,11 @@ class CustomReporter implements Reporter {
     });
   }
 
-  onEnd(result: FullResult): void {
+  async onEnd(result: FullResult): Promise<void> {
     // Do not overwrite the latest run report when Playwright only lists tests (`--list`).
     if (this.records.length === 0) return;
+    const { buildCtcCoverageReport, buildCtcHtmlSection } = await import('./CtcReportBuilder');
+    const ctcCoverage = buildCtcCoverageReport(this.records);
     const finishedAt = new Date().toISOString();
     const counts = {
       total: this.records.length,
@@ -188,6 +199,7 @@ class CustomReporter implements Reporter {
       overallStatus: result.status,
       baseUrl: this.baseUrl,
       counts,
+      ctcCoverage,
       runState,
       tests: this.records,
     };
@@ -196,7 +208,7 @@ class CustomReporter implements Reporter {
     fs.writeFileSync(path.join(this.outputDir, `swayam-summary-${stamp}.json`), JSON.stringify(summaryPayload, null, 2));
     fs.writeFileSync(path.join(this.outputDir, 'swayam-summary-latest.json'), JSON.stringify(summaryPayload, null, 2));
 
-    const html = this.buildHtml(summaryPayload);
+    const html = this.buildHtml({ ...summaryPayload, ctcHtml: buildCtcHtmlSection(ctcCoverage) });
     fs.writeFileSync(path.join(this.outputDir, `swayam-summary-${stamp}.html`), html, 'utf8');
     fs.writeFileSync(path.join(this.outputDir, 'swayam-summary-latest.html'), html, 'utf8');
 
@@ -207,6 +219,17 @@ class CustomReporter implements Reporter {
         `${counts.failed ? ANSI.red : ANSI.dim}${counts.failed} failed${ANSI.reset}  ·  ` +
         `${ANSI.dim}${counts.skipped} skipped${ANSI.reset}  (Total: ${counts.total})`
       );
+      console.log(
+        `  CTC Scorecard (${ctcCoverage.totalCatalog}): ` +
+        `${ANSI.green}${ctcCoverage.passed} passed${ANSI.reset}  ·  ` +
+        `${ctcCoverage.failed ? ANSI.red : ANSI.dim}${ctcCoverage.failed} failed${ANSI.reset}  ·  ` +
+        `${ANSI.yellow}${ctcCoverage.externalBlocked + ctcCoverage.manualOnly} ext/manual${ANSI.reset}  ·  ` +
+        `${ANSI.dim}${ctcCoverage.notRun} not run${ANSI.reset}`
+      );
+      if (ctcCoverage.failed > 0) {
+        const failedIds = ctcCoverage.items.filter((i) => i.liveStatus === 'failed').map((i) => i.id);
+        console.log(`  ${ANSI.red}Failed CTC IDs:${ANSI.reset} ${failedIds.join(', ')}`);
+      }
       console.log(`  HTML Report: ${ANSI.bold}${path.join(this.outputDir, 'swayam-summary-latest.html')}${ANSI.reset}`);
       console.log(`${ANSI.bold}${ANSI.cyan}════════════════════════════════════════════════════════════════════${ANSI.reset}\n`);
     }
@@ -220,6 +243,7 @@ class CustomReporter implements Reporter {
     counts: { total: number; passed: number; failed: number; skipped: number };
     runState: RunStateData | null;
     tests: CustomTestRecord[];
+    ctcHtml?: string;
   }): string {
     const accountsHtml = data.runState?.accounts?.length
       ? `<section class="panel"><h2>Accounts Created / Reused in This Run (Click Copy for 2FA Recovery Codes)</h2>
@@ -322,6 +346,7 @@ class CustomReporter implements Reporter {
   </div>
   ${accountsHtml}
   ${entitiesHtml}
+  ${data.ctcHtml ?? ''}
   <table>
     <thead><tr><th>Status</th><th>Project</th><th>Checklist Steps &amp; Traceability</th><th>Duration</th><th>Screenshots</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="5" class="muted">No test results recorded.</td></tr>'}</tbody>

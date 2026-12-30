@@ -30,7 +30,7 @@ test.describe.serial('E2E · Exclusive Partner -> Course -> ₹100/100% Offer ->
   let publishedCourse: PublishedCourseInfo;
   const offerName = 'Launch 100% Scholarship';
 
-  test('[REQ-PTR-001] Become Partner (/eoi -> DD -> MOU -> Onboard -> 2FA) & prepare PIC reviewer', async ({
+  test('[REQ-PTR-001] [CTC-PDD-001,CTC-PDD-002,CTC-PDD-012,CTC-PDD-013,CTC-PDD-015,CTC-AUTH-011,CTC-AUTH-018] @smoke Become Partner (/eoi -> DD -> MOU -> Onboard -> 2FA) & prepare PIC reviewer', async ({
     browser,
     request,
   }) => {
@@ -39,14 +39,14 @@ test.describe.serial('E2E · Exclusive Partner -> Course -> ₹100/100% Offer ->
     expect(partnerInfo.partnerSlug).toBeTruthy();
   });
 
-  test('[REQ-PTR-002] Propose Free course -> PIC & Admin approvals -> Schedule & Publish live', async ({
+  test('[REQ-PTR-002] [CTC-CRS-001,CTC-CRS-005,CTC-CRS-006,CTC-CRS-010,CTC-CRS-011,CTC-CRS-020,CTC-CRS-022,CTC-CRS-023,CTC-CRS-024,CTC-CRS-025,CTC-CRS-026,CTC-CRS-027,CTC-CRS-028,CTC-CRS-029,CTC-NAPIC-010] @smoke Propose Free course -> PIC & Admin approvals -> Schedule & Publish live', async ({
     browser,
   }) => {
     publishedCourse = await proposeApproveAndPublishPartnerCourse(browser, partnerInfo);
     expect(publishedCourse.slug).toBeTruthy();
   });
 
-  test('[REQ-PTR-003] Partner sets ₹100 Fee + 100% Discount Offer (Free) -> Admin & PIC release live', async ({
+  test('[REQ-PTR-003] [CTC-CRS-013,CTC-CRS-014,CTC-CRS-015,CTC-CRS-035,CTC-CRS-038,CTC-NAPIC-001,CTC-NAPIC-003,CTC-NAPIC-005,CTC-NAPIC-006,CTC-NAPIC-012] @smoke Partner sets ₹100 Fee + 100% Discount Offer (Free) -> Admin & PIC release live', async ({
     browser,
   }) => {
     const partnerCtx = await openRoleContext(browser, 'partner');
@@ -85,7 +85,7 @@ test.describe.serial('E2E · Exclusive Partner -> Course -> ₹100/100% Offer ->
     }
   });
 
-  test('[REQ-PTR-004] Learner sees Go to course + 100% Offer -> Admin enables In-portal enrollment -> Refresh shows Registration Form -> Register (₹0) -> Continue learning', async ({
+  test('[REQ-PTR-004] [CTC-CRS-053,CTC-LRN-001,CTC-LRN-011,CTC-LMS-030] @smoke Learner sees Go to course + 100% Offer -> Admin enables In-portal enrollment -> Refresh shows Registration Form -> Register (₹0) -> Continue learning', async ({
     browser,
     request,
   }) => {
