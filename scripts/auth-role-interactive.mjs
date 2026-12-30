@@ -44,32 +44,44 @@ const authHeader = `Basic ${Buffer.from(`${mailpitUser}:${mailpitPass}`, 'utf8')
 const totpFile = path.resolve(process.cwd(), 'reports', `.totp-${role}.txt`);
 const outFile = path.resolve(process.cwd(), 'playwright', '.auth', `${role}.json`);
 
-async function waitForMailpitOtp(recipient, afterIso) {
-  const afterMs = Date.parse(afterIso) - 5000;
-  const deadline = Date.now() + 45_000;
+async function listMailpitMessages() {
+  const res = await fetch(`${mailpitUrl}/api/v1/messages?limit=40`, {
+    headers: { Authorization: authHeader },
+  });
+  if (!res.ok) {
+    throw new Error(`Mailpit message list failed with HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  if (!Array.isArray(data.messages)) {
+    throw new Error('Mailpit message list response did not contain a messages array');
+  }
+  return data.messages;
+}
+
+async function waitForMailpitOtp(recipient, knownMessageIds) {
+  const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
-    const res = await fetch(`${mailpitUrl}/api/v1/messages?limit=40`, {
-      headers: { Authorization: authHeader },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const match = (data.messages ?? []).find(
+    const matches = (await listMailpitMessages())
+      .filter(
         (m) =>
-          m.To?.some((t) => t.Address?.toLowerCase() === recipient.toLowerCase()) &&
-          m.Subject?.toLowerCase().includes('sign-in code') &&
-          Date.parse(m.Created) >= afterMs
-      );
-      if (match) {
-        const dRes = await fetch(`${mailpitUrl}/api/v1/message/${encodeURIComponent(match.ID)}`, {
-          headers: { Authorization: authHeader },
-        });
-        if (dRes.ok) {
-          const detail = await dRes.json();
-          const text = `${detail.Text ?? ''}\n${(detail.HTML ?? '').replace(/<[^>]+>/g, ' ')}`;
-          const otp = text.match(/\b(\d{6})\b/);
-          if (otp) return otp[1];
-        }
+          !knownMessageIds.has(m.ID) &&
+          m.To?.some(
+            (t) => t.Address?.trim().toLowerCase() === recipient.trim().toLowerCase()
+          )
+      )
+      .sort((a, b) => Date.parse(b.Created) - Date.parse(a.Created));
+    for (const match of matches.slice(0, 5)) {
+      const dRes = await fetch(`${mailpitUrl}/api/v1/message/${encodeURIComponent(match.ID)}`, {
+        headers: { Authorization: authHeader },
+      });
+      if (dRes.status === 404) continue;
+      if (!dRes.ok) {
+        throw new Error(`Mailpit message detail failed with HTTP ${dRes.status}`);
       }
+      const detail = await dRes.json();
+      const text = `${detail.Text ?? ''}\n${(detail.HTML ?? '').replace(/<[^>]+>/g, ' ')}`;
+      const otp = text.match(/\b(\d{6})\b/);
+      if (otp) return otp[1];
     }
     await new Promise((r) => setTimeout(r, 1500));
   }
@@ -124,12 +136,12 @@ async function main() {
     const emailBox = page.getByRole('textbox', { name: /email/i }).or(page.locator('input[type="email"]')).first();
     await emailBox.waitFor({ state: 'visible', timeout: 15_000 });
 
-    const requestedAt = new Date().toISOString();
     await emailBox.fill(email);
+    const knownMessageIds = new Set((await listMailpitMessages()).map((message) => message.ID));
     await page.getByRole('button', { name: /continue|send code|send otp|proceed|next/i }).first().click();
 
     await page.getByText(/code|otp|verify|check your email/i).first().waitFor({ state: 'visible', timeout: 15_000 });
-    const emailOtp = await waitForMailpitOtp(email, requestedAt);
+    const emailOtp = await waitForMailpitOtp(email, knownMessageIds);
     console.log(`EMAIL_OTP_VERIFIED:${role}`);
     await enterSixDigits(page, emailOtp);
 

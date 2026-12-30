@@ -65,6 +65,7 @@ export class LoginPage extends BasePage {
     mailpit: MailpitApi
   ): Promise<void> {
     await this.open();
+    const knownMessageIds = new Set((await mailpit.listMessages(60)).map((message) => message.ID));
     const requestedAt = new Date().toISOString();
     await this.submitEmail(email);
 
@@ -73,7 +74,7 @@ export class LoginPage extends BasePage {
       this.page.getByText(/code|otp|verify|check your email/i).first()
     ).toBeVisible();
 
-    const otp = await mailpit.waitForOtp(email, requestedAt);
+    const otp = await mailpit.waitForOtp(email, requestedAt, 90_000, knownMessageIds);
     await this.enterSixDigitCode(otp);
 
     const verifyBtn = this.page.getByRole('button', { name: /verify|continue|sign in|login|submit/i }).first();
