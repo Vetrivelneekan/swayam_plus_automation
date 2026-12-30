@@ -27,6 +27,59 @@ export class DashboardPage extends BasePage {
     await expect(this.page).toHaveURL(/\/dashboard\/internships/);
   }
 
+  /** Visits every Learner portal menu & verifies all 5 Profile sections render cleanly. */
+  async verifyAllMenusAndProfileSections(): Promise<void> {
+    await this.openDashboard();
+    await expect(this.page.locator('main')).toContainText(/my learning|browse all courses|courses/i, {
+      timeout: 15_000,
+    });
+
+    await this.openProfile();
+    for (const section of [
+      /personal details/i,
+      /learner details/i,
+      /identity & eligibility/i,
+      /proof of age and address/i,
+      /security/i,
+    ]) {
+      await expect(this.page.locator('main').getByText(section).first()).toBeVisible({ timeout: 10_000 });
+    }
+
+    await this.openInternshipsTracker();
+    await expect(this.page.locator('main')).toContainText(/internships|turn on internships|applications/i, {
+      timeout: 15_000,
+    });
+  }
+
+  /** Verifies /internships filter controls, XSS query neutralization & invalid listing UUID handling. */
+  async verifyPublicInternshipsFiltersAndGuards(): Promise<void> {
+    await this.goto(STATIC_DATA.routes.internships);
+    for (const filter of ['Course', 'Stipend', 'Work mode', 'Duration', 'Deadline', 'Skills', 'State']) {
+      await expect(
+        this.page.getByRole('button', { name: new RegExp(`^${filter}$`, 'i') }).first(),
+        `Internship filter "${filter}"`
+      ).toBeVisible({ timeout: 10_000 });
+    }
+
+    // XSS query payload must render harmlessly without script execution or 500
+    let alerted = false;
+    const onDialog = () => { alerted = true; };
+    this.page.once('dialog', onDialog);
+    await this.goto(`${STATIC_DATA.routes.internships}?q=${encodeURIComponent('<script>alert(1)</script>')}`);
+    await expect(this.page.locator('main')).toBeVisible({ timeout: 10_000 });
+    this.page.off('dialog', onDialog);
+    expect(alerted).toBe(false);
+
+    // Invalid UUID should display safe not-found/empty state rather than crash
+    const res = await this.page.goto('/internships/00000000-0000-0000-0000-000000000000', {
+      waitUntil: 'domcontentloaded',
+    });
+    expect([200, 404]).toContain(res?.status() ?? 200);
+    await expect(this.page.locator('body')).toContainText(/not found|404|internships|browse/i, {
+      timeout: 10_000,
+    });
+  }
+
   async isOnboardingScreen(): Promise<boolean> {
     return /\/profile/i.test(this.page.url()) || (await this.page.getByText(/complete your profile|personal details/i).first().isVisible().catch(() => false));
   }

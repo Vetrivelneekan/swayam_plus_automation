@@ -222,9 +222,15 @@ class CustomReporter implements Reporter {
     tests: CustomTestRecord[];
   }): string {
     const accountsHtml = data.runState?.accounts?.length
-      ? `<section class="panel"><h2>Accounts Created / Reused in This Run (No Secrets Stored)</h2>
-         <table><thead><tr><th>Role</th><th>Mode</th><th>Email</th><th>Slug / Notes</th><th>Timestamp</th></tr></thead><tbody>
-         ${data.runState.accounts.map((a) => `<tr><td><strong>${escapeHtml(a.role.toUpperCase())}</strong></td><td><span class="pill pill-${a.mode === 'fresh' ? 'ok' : 'skip'}">${escapeHtml(a.mode)}</span></td><td class="mono">${escapeHtml(a.email)}</td><td>${escapeHtml(a.slug ?? a.notes ?? '—')}</td><td class="muted">${escapeHtml(a.createdAt)}</td></tr>`).join('')}
+      ? `<section class="panel"><h2>Accounts Created / Reused in This Run (Click Copy for 2FA Recovery Codes)</h2>
+         <table><thead><tr><th>Role</th><th>Mode</th><th>Email</th><th>Slug / Notes</th><th>2FA Recovery Codes</th><th>Timestamp</th></tr></thead><tbody>
+         ${data.runState.accounts.map((a) => {
+           const codes = a.recoveryCodes?.length ? a.recoveryCodes : [];
+           const codesHtml = codes.length
+             ? `<div class="rc-wrap"><code class="rc-list">${escapeHtml(codes.join(', '))}</code><button type="button" class="copy-btn" data-codes="${escapeHtml(codes.join('\n'))}" onclick="copyRecoveryCodes(this)">Copy codes</button></div>`
+             : '<span class="muted">—</span>';
+           return `<tr><td><strong>${escapeHtml(a.role.toUpperCase())}</strong></td><td><span class="pill pill-${a.mode === 'fresh' ? 'ok' : 'skip'}">${escapeHtml(a.mode)}</span></td><td class="mono">${escapeHtml(a.email)}</td><td>${escapeHtml(a.slug ?? a.notes ?? '—')}</td><td>${codesHtml}</td><td class="muted">${escapeHtml(a.createdAt)}</td></tr>`;
+         }).join('')}
          </tbody></table></section>`
       : '';
 
@@ -295,6 +301,11 @@ class CustomReporter implements Reporter {
   .thumb { width: 190px; border: 1px solid #cbd5e1; border-radius: 6px; margin: 2px 4px 2px 0; }
   .mono { font-family: Consolas, monospace; font-size: 12px; }
   .muted { color: #94a3b8; }
+  .rc-wrap { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 340px; }
+  .rc-list { font-family: Consolas, monospace; font-size: 11.5px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; word-break: break-word; color: #0f172a; }
+  .copy-btn { cursor: pointer; background: #01295c; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; }
+  .copy-btn:hover { background: #0b4182; }
+  .copy-btn.copied { background: #147a0c; }
 </style>
 </head>
 <body>
@@ -316,6 +327,36 @@ class CustomReporter implements Reporter {
     <tbody>${rows || '<tr><td colspan="5" class="muted">No test results recorded.</td></tr>'}</tbody>
   </table>
 </div>
+<script>
+function fallbackCopy(txt, done) {
+  var ta = document.createElement('textarea');
+  ta.value = txt;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    done();
+  } finally {
+    document.body.removeChild(ta);
+  }
+}
+function copyRecoveryCodes(btn) {
+  var txt = btn.getAttribute('data-codes') || '';
+  var done = function() {
+    var prev = btn.textContent;
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(function() { btn.textContent = prev; btn.classList.remove('copied'); }, 1800);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(function() { fallbackCopy(txt, done); });
+  } else {
+    fallbackCopy(txt, done);
+  }
+}
+</script>
 </body>
 </html>`;
   }

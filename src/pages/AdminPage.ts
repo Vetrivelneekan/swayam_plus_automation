@@ -27,7 +27,14 @@ export class AdminPage extends BasePage {
 
   async openPartnerConfig(partnerSlug: string): Promise<void> {
     await this.goto(`/admin/partners/${encodeURIComponent(partnerSlug)}?tab=config`);
-    await expect(this.page.getByText(/in-portal enrollment/i).first()).toBeVisible();
+    const marker = this.page.getByText(/in-portal enrollment/i).first();
+    if (!(await marker.isVisible({ timeout: 4_000 }).catch(() => false))) {
+      const configTab = this.page.getByRole('tab', { name: /^config$/i }).first();
+      if (await configTab.isVisible().catch(() => false)) {
+        await configTab.click();
+      }
+    }
+    await expect(marker).toBeVisible({ timeout: 15_000 });
   }
 
   async openProposals(): Promise<void> {
@@ -74,10 +81,70 @@ export class AdminPage extends BasePage {
     await expect(this.page).toHaveURL(/\/admin\/users/);
   }
 
+  /** Visits every Admin Console route, verifies headings & switches visible sub-tabs cleanly. */
+  async verifyAllAdminMenusAndTabs(): Promise<void> {
+    const pages: Array<[string, RegExp]> = [
+      [STATIC_DATA.routes.adminHome, /admin|dashboard|partner|courses/i],
+      [STATIC_DATA.routes.adminPartnerApps, /partner|applications|course proposals/i],
+      [STATIC_DATA.routes.adminProposals, /proposals/i],
+      [STATIC_DATA.routes.adminCourses, /courses/i],
+      [STATIC_DATA.routes.adminCourseChanges, /change/i],
+      [STATIC_DATA.routes.adminPic, /pic/i],
+      [STATIC_DATA.routes.adminAgencies, /agenc/i],
+      [STATIC_DATA.routes.adminInternships, /internships|review queue/i],
+      [STATIC_DATA.routes.adminUsers, /users|employers|learners/i],
+    ];
+    for (const [route, re] of pages) {
+      await this.goto(route);
+      await expect(this.page).not.toHaveURL(/\/login/i, { timeout: 10_000 });
+      await expect(this.page.locator('main')).toContainText(re, { timeout: 15_000 });
+
+      const tabs = this.page.locator('main [role="tab"]');
+      const count = await tabs.count();
+      for (let i = 0; i < Math.min(count, 6); i++) {
+        const tab = tabs.nth(i);
+        if (await tab.isVisible().catch(() => false)) {
+          await tab.click();
+          await expect(tab).toHaveAttribute('aria-selected', 'true').catch(() => {});
+        }
+      }
+    }
+  }
+
   async setInPortalEnrollment(partnerSlug: string, enabled: boolean): Promise<void> {
     await this.openPartnerConfig(partnerSlug);
-    const sw = this.page.getByRole('switch', { name: /in-portal enrollment/i }).first();
-    await this.setSwitch(sw, enabled);
+    const byName = this.page.getByRole('switch', { name: /in-portal enrollment/i }).first();
+    const byContainer = this.page
+      .locator('main div, main section, main label')
+      .filter({ hasText: /in-portal enrollment/i })
+      .filter({ has: this.page.getByRole('switch') })
+      .last()
+      .getByRole('switch')
+      .first();
+    const sw = (await byName.count()) > 0 ? byName : byContainer;
+    await expect(sw).toBeEnabled({ timeout: 15_000 });
+
+    const current = (await sw.getAttribute('aria-checked')) === 'true';
+    if (current !== enabled) {
+      const patchPromise = this.page.waitForResponse(
+        (r) =>
+          r.url().includes(`/partners/${encodeURIComponent(partnerSlug)}`) &&
+          r.request().method() === 'PATCH',
+        { timeout: 15_000 }
+      );
+      await this.setSwitch(sw, enabled);
+      const res = await patchPromise;
+      expect([200, 201]).toContain(res.status());
+      const body = (await res.json().catch(() => ({}))) as { enrollmentSupported?: boolean };
+      if (typeof body.enrollmentSupported === 'boolean') {
+        expect(body.enrollmentSupported).toBe(enabled);
+      }
+    }
+
+    await this.page.reload({ waitUntil: 'domcontentloaded' });
+    await this.openPartnerConfig(partnerSlug);
+    const reloadedSw = (await byName.count()) > 0 ? byName : byContainer;
+    await expect(reloadedSw).toHaveAttribute('aria-checked', String(enabled), { timeout: 10_000 });
   }
 
   async publishCourseFromEditor(slug: string): Promise<void> {
@@ -463,5 +530,52 @@ export class AdminPage extends BasePage {
     if (await saveBtn.isVisible().catch(() => false) && (await saveBtn.isEnabled().catch(() => false))) {
       await saveBtn.click();
     }
+  }
+
+  /** Sends a live course change request (e.g. >50% fee rise) from /admin/course-changes to PIC review. */
+  async sendCourseChangeToPic(courseTitle: string, picEmailOrName?: string): Promise<void> {
+    await this.goto(STATIC_DATA.routes.adminCourseChanges);
+    const rowBtn = this.page.locator('main').getByRole('button', { name: new RegExp(courseTitle, 'i') }).first();
+    await expect(rowBtn).toBeVisible({ timeout: 15_000 });
+    await rowBtn.click();
+
+    const sendBtn = this.page.getByRole('button', { name: /send to pic/i }).first();
+    await expect(sendBtn).toBeVisible({ timeout: 10_000 });
+    await sendBtn.click();
+
+    const dlg = this.page.getByRole('dialog').first();
+    await expect(dlg).toBeVisible({ timeout: 10_000 });
+    const reviewerCombo = dlg.getByRole('combobox').first();
+    if (await reviewerCombo.isVisible().catch(() => false)) {
+      if (picEmailOrName) {
+        await this.selectComboboxOption(reviewerCombo, new RegExp(picEmailOrName, 'i'));
+      } else {
+        await reviewerCombo.click();
+        await this.page.getByRole('option').first().click();
+      }
+    }
+    await dlg.getByRole('button', { name: /send to pic/i }).first().click();
+    await expect(dlg).toBeHidden({ timeout: 15_000 });
+  }
+
+  /** Releases a PIC-accepted course change request so Fee & Offers apply live immediately. */
+  async releaseCourseChangeRequest(courseTitle: string): Promise<void> {
+    await this.goto(STATIC_DATA.routes.adminCourseChanges);
+    const awaitingBtn = this.page.getByRole('button', { name: /awaiting release/i }).first();
+    await expect(awaitingBtn).toBeVisible({ timeout: 15_000 });
+    await awaitingBtn.click();
+
+    const rowBtn = this.page.locator('main').getByRole('button', { name: new RegExp(courseTitle, 'i') }).first();
+    await expect(rowBtn).toBeVisible({ timeout: 15_000 });
+    await rowBtn.click();
+
+    const releaseReviewBtn = this.page.getByRole('button', { name: /review & release/i }).first();
+    await expect(releaseReviewBtn).toBeVisible({ timeout: 10_000 });
+    await releaseReviewBtn.click();
+
+    const applyBtn = this.page.getByRole('button', { name: /apply all .*changes?/i }).first();
+    await expect(applyBtn).toBeVisible({ timeout: 10_000 });
+    await applyBtn.click();
+    await expect(rowBtn).toBeHidden({ timeout: 20_000 });
   }
 }

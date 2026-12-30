@@ -18,6 +18,11 @@ export class EmployerPage extends BasePage {
     await expect(this.page).toHaveURL(/\/employer/);
   }
 
+  async openListings(): Promise<void> {
+    await this.goto(STATIC_DATA.routes.employerListings);
+    await expect(this.page).toHaveURL(/\/employer\/listings/);
+  }
+
   async openNewListing(): Promise<void> {
     await this.goto(STATIC_DATA.routes.employerListingsNew);
     await expect(this.page).toHaveURL(/\/employer\/listings\/new/);
@@ -26,6 +31,86 @@ export class EmployerPage extends BasePage {
   async openTalentSearch(): Promise<void> {
     await this.goto(STATIC_DATA.routes.employerTalentSearch);
     await expect(this.page).toHaveURL(/\/employer\/talent-search/);
+  }
+
+  async openOrganisation(): Promise<void> {
+    await this.goto(STATIC_DATA.routes.employerOrganisation);
+    await expect(this.page).toHaveURL(/\/employer\/organisation/);
+  }
+
+  /** Visits every Employer nav menu (Overview, Listings, New Listing, Talent Search, Organisation). */
+  async verifyAllPortalMenus(): Promise<void> {
+    const menus: Array<[string, RegExp]> = [
+      [STATIC_DATA.routes.employerHome, /overview|listings|find candidates/i],
+      [STATIC_DATA.routes.employerListings, /listings/i],
+      [STATIC_DATA.routes.employerListingsNew, /new listing/i],
+      [STATIC_DATA.routes.employerTalentSearch, /talent search/i],
+      [STATIC_DATA.routes.employerOrganisation, /organisation/i],
+    ];
+    for (const [route, re] of menus) {
+      await this.goto(route);
+      await expect(this.page).not.toHaveURL(/\/login/i, { timeout: 10_000 });
+      await expect(this.page.locator('main')).toContainText(re, { timeout: 15_000 });
+    }
+  }
+
+  /** Verifies Talent Search tabs (Candidates + Interests sent), daily quota, and strict DPDP PII redaction. */
+  async verifyTalentSearchTabsAndPiiRedaction(): Promise<void> {
+    await this.openTalentSearch();
+    await expect(this.page.getByText(/interests left today/i).first()).toBeVisible({ timeout: 15_000 });
+
+    const candidatesTab = this.page.getByRole('tab', { name: /^candidates$/i }).first();
+    const interestsTab = this.page.getByRole('tab', { name: /interests sent/i }).first();
+    await expect(candidatesTab).toBeVisible();
+    await expect(interestsTab).toBeVisible();
+
+    await candidatesTab.click();
+    const mainText = (await this.page.locator('main').innerText().catch(() => '')) ?? '';
+    expect(mainText).not.toMatch(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+    expect(mainText).not.toMatch(/\+91\d{10}/);
+
+    await interestsTab.click();
+    await expect(interestsTab).toHaveAttribute('aria-selected', 'true');
+    await candidatesTab.click();
+  }
+
+  /** Verifies /employer/organisation read-only identity fields & invalid website URL/XSS validation. */
+  async verifyOrganisationReadOnlyAndNegatives(): Promise<void> {
+    await this.openOrganisation();
+    const orgName = this.page.locator('input[name="name"]').first();
+    const legalName = this.page.locator('input[name="legalName"]').first();
+    await expect(orgName).toBeVisible({ timeout: 15_000 });
+    await expect(orgName).toHaveAttribute('readonly', '');
+    await expect(legalName).toHaveAttribute('readonly', '');
+    const sector = this.page.locator('#employer-sector').first();
+    if (await sector.isVisible().catch(() => false)) {
+      await expect(sector).toBeDisabled();
+    }
+
+    const website = this.page.locator('input[name="website"]').first();
+    const originalUrl = await website.inputValue();
+    await website.fill('javascript:alert(1)');
+    await this.page.locator('main').getByRole('button', { name: /save details/i }).first().click();
+    const hasMsg = await this.page.getByText(/valid.*url|https?|invalid|website/i).first().isVisible({ timeout: 5_000 }).catch(() => false);
+    const nativeInvalid = await website.evaluate((el: HTMLInputElement) => !el.checkValidity()).catch(() => false);
+    expect(hasMsg || nativeInvalid).toBe(true);
+    await website.fill(originalUrl || 'https://example.com');
+  }
+
+  /** Verifies /employer/listings/new blocks empty submission & missing mandatory skills/dates. */
+  async verifyNewListingNegatives(): Promise<void> {
+    await this.openNewListing();
+    await this.page.locator('main').getByRole('button', { name: /save and submit for review/i }).first().click();
+    await expect(
+      this.page.getByText(/required|enter|choose|must|please/i).first()
+    ).toBeVisible({ timeout: 8_000 });
+
+    await this.page.locator('input[name="title"]').first().fill('Temp Negative Validation Check');
+    await this.page.locator('input[name="closingDate"]').first().fill('2020-01-01');
+    await this.page.locator('main').getByRole('button', { name: /save and submit for review/i }).first().click();
+    await expect(
+      this.page.getByText(/future|past|date|closing|required|choose/i).first()
+    ).toBeVisible({ timeout: 8_000 });
   }
 
   /** Creates & submits a 5-section Internship listing from /employer/listings/new (KT Sec 06). */
@@ -149,7 +234,7 @@ export class EmployerPage extends BasePage {
     const combo = this.page.getByRole('combobox').last();
     await combo.click();
     await expect(this.page.getByRole('listbox').first()).toBeVisible();
-    for (const stage of ['Shortlisted', 'Offered', 'Not selected']) {
+    for (const stage of ['Shortlisted', 'Offered', 'Joined', 'Not selected']) {
       await expect(this.page.getByRole('option', { name: new RegExp(`^${stage}$`, 'i') }).first()).toBeVisible();
     }
     await this.page.getByRole('option', { name: new RegExp(`^${status}$`, 'i') }).first().click();
@@ -275,6 +360,10 @@ export class EmployerPage extends BasePage {
     if (checkValidations) {
       await this.selectComboboxOption(legalCombo, /Sole Proprietorship/i);
       await expect(this.page.getByRole('textbox', { name: /^cin\b/i })).toHaveCount(0);
+      await this.selectComboboxOption(legalCombo, /Public Limited Company/i);
+      await expect(
+        this.page.getByRole('textbox', { name: /^cin\b/i }).or(this.page.getByPlaceholder(/U80903TN/i)).first()
+      ).toBeVisible();
     }
     await this.selectComboboxOption(legalCombo, /Private Limited Company/i);
 
