@@ -112,7 +112,16 @@ class CustomReporter implements Reporter {
 
   onTestEnd(test: TestCase, result: TestResult): void {
     this.finishedTests += 1;
-    const reqMatches = [...test.title.matchAll(/\[(REQ-[A-Z0-9-]+|TC-[A-Z0-9-]+)\]/g)].map((m) => m[1]);
+    const reqMatches = [
+      ...new Set([
+        ...[...test.title.matchAll(/\[((?:REQ|TC|OJT|CTC)-[A-Z0-9-]+(?:\s*,\s*(?:REQ|TC|OJT|CTC)-[A-Z0-9-]+)*)\]/g)]
+          .flatMap((m) => m[1].split(',').map((s) => s.trim())),
+        ...(this.testStepsMap.get(test.id) ?? []).flatMap((st) =>
+          [...st.title.matchAll(/\[((?:REQ|TC|OJT|CTC)-[A-Z0-9-]+(?:\s*,\s*(?:REQ|TC|OJT|CTC)-[A-Z0-9-]+)*)\]/g)]
+            .flatMap((m) => m[1].split(',').map((s) => s.trim()))
+        ),
+      ]),
+    ];
     const savedScreenshots: string[] = [];
 
     for (const att of result.attachments) {
@@ -160,9 +169,11 @@ class CustomReporter implements Reporter {
     });
   }
 
-  onEnd(result: FullResult): void {
+  async onEnd(result: FullResult): Promise<void> {
     // Do not overwrite the latest run report when Playwright only lists tests (`--list`).
     if (this.records.length === 0) return;
+    const { buildCtcCoverageReport, buildCtcHtmlSection } = await import('./CtcReportBuilder');
+    const ctcCoverage = buildCtcCoverageReport(this.records);
     const finishedAt = new Date().toISOString();
     const counts = {
       total: this.records.length,
@@ -188,6 +199,7 @@ class CustomReporter implements Reporter {
       overallStatus: result.status,
       baseUrl: this.baseUrl,
       counts,
+      ctcCoverage,
       runState,
       tests: this.records,
     };
@@ -196,7 +208,7 @@ class CustomReporter implements Reporter {
     fs.writeFileSync(path.join(this.outputDir, `swayam-summary-${stamp}.json`), JSON.stringify(summaryPayload, null, 2));
     fs.writeFileSync(path.join(this.outputDir, 'swayam-summary-latest.json'), JSON.stringify(summaryPayload, null, 2));
 
-    const html = this.buildHtml(summaryPayload);
+    const html = this.buildHtml({ ...summaryPayload, ctcHtml: buildCtcHtmlSection(ctcCoverage) });
     fs.writeFileSync(path.join(this.outputDir, `swayam-summary-${stamp}.html`), html, 'utf8');
     fs.writeFileSync(path.join(this.outputDir, 'swayam-summary-latest.html'), html, 'utf8');
 
@@ -207,6 +219,17 @@ class CustomReporter implements Reporter {
         `${counts.failed ? ANSI.red : ANSI.dim}${counts.failed} failed${ANSI.reset}  ·  ` +
         `${ANSI.dim}${counts.skipped} skipped${ANSI.reset}  (Total: ${counts.total})`
       );
+      console.log(
+        `  CTC Scorecard (${ctcCoverage.totalCatalog}): ` +
+        `${ANSI.green}${ctcCoverage.passed} passed${ANSI.reset}  ·  ` +
+        `${ctcCoverage.failed ? ANSI.red : ANSI.dim}${ctcCoverage.failed} failed${ANSI.reset}  ·  ` +
+        `${ANSI.yellow}${ctcCoverage.externalBlocked + ctcCoverage.manualOnly} ext/manual${ANSI.reset}  ·  ` +
+        `${ANSI.dim}${ctcCoverage.notRun} not run${ANSI.reset}`
+      );
+      if (ctcCoverage.failed > 0) {
+        const failedIds = ctcCoverage.items.filter((i) => i.liveStatus === 'failed').map((i) => i.id);
+        console.log(`  ${ANSI.red}Failed CTC IDs:${ANSI.reset} ${failedIds.join(', ')}`);
+      }
       console.log(`  HTML Report: ${ANSI.bold}${path.join(this.outputDir, 'swayam-summary-latest.html')}${ANSI.reset}`);
       console.log(`${ANSI.bold}${ANSI.cyan}════════════════════════════════════════════════════════════════════${ANSI.reset}\n`);
     }
@@ -220,11 +243,18 @@ class CustomReporter implements Reporter {
     counts: { total: number; passed: number; failed: number; skipped: number };
     runState: RunStateData | null;
     tests: CustomTestRecord[];
+    ctcHtml?: string;
   }): string {
     const accountsHtml = data.runState?.accounts?.length
-      ? `<section class="panel"><h2>Accounts Created / Reused in This Run (No Secrets Stored)</h2>
-         <table><thead><tr><th>Role</th><th>Mode</th><th>Email</th><th>Slug / Notes</th><th>Timestamp</th></tr></thead><tbody>
-         ${data.runState.accounts.map((a) => `<tr><td><strong>${escapeHtml(a.role.toUpperCase())}</strong></td><td><span class="pill pill-${a.mode === 'fresh' ? 'ok' : 'skip'}">${escapeHtml(a.mode)}</span></td><td class="mono">${escapeHtml(a.email)}</td><td>${escapeHtml(a.slug ?? a.notes ?? '—')}</td><td class="muted">${escapeHtml(a.createdAt)}</td></tr>`).join('')}
+      ? `<section class="panel"><h2>Accounts Created / Reused in This Run (Click Copy for 2FA Recovery Codes)</h2>
+         <table><thead><tr><th>Role</th><th>Mode</th><th>Email</th><th>Slug / Notes</th><th>2FA Recovery Codes</th><th>Timestamp</th></tr></thead><tbody>
+         ${data.runState.accounts.map((a) => {
+           const codes = a.recoveryCodes?.length ? a.recoveryCodes : [];
+           const codesHtml = codes.length
+             ? `<div class="rc-wrap"><code class="rc-list">${escapeHtml(codes.join(', '))}</code><button type="button" class="copy-btn" data-codes="${escapeHtml(codes.join('\n'))}" onclick="copyRecoveryCodes(this)">Copy codes</button></div>`
+             : '<span class="muted">—</span>';
+           return `<tr><td><strong>${escapeHtml(a.role.toUpperCase())}</strong></td><td><span class="pill pill-${a.mode === 'fresh' ? 'ok' : 'skip'}">${escapeHtml(a.mode)}</span></td><td class="mono">${escapeHtml(a.email)}</td><td>${escapeHtml(a.slug ?? a.notes ?? '—')}</td><td>${codesHtml}</td><td class="muted">${escapeHtml(a.createdAt)}</td></tr>`;
+         }).join('')}
          </tbody></table></section>`
       : '';
 
@@ -295,6 +325,11 @@ class CustomReporter implements Reporter {
   .thumb { width: 190px; border: 1px solid #cbd5e1; border-radius: 6px; margin: 2px 4px 2px 0; }
   .mono { font-family: Consolas, monospace; font-size: 12px; }
   .muted { color: #94a3b8; }
+  .rc-wrap { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; max-width: 340px; }
+  .rc-list { font-family: Consolas, monospace; font-size: 11.5px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; word-break: break-word; color: #0f172a; }
+  .copy-btn { cursor: pointer; background: #01295c; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; }
+  .copy-btn:hover { background: #0b4182; }
+  .copy-btn.copied { background: #147a0c; }
 </style>
 </head>
 <body>
@@ -311,11 +346,42 @@ class CustomReporter implements Reporter {
   </div>
   ${accountsHtml}
   ${entitiesHtml}
+  ${data.ctcHtml ?? ''}
   <table>
     <thead><tr><th>Status</th><th>Project</th><th>Checklist Steps &amp; Traceability</th><th>Duration</th><th>Screenshots</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="5" class="muted">No test results recorded.</td></tr>'}</tbody>
   </table>
 </div>
+<script>
+function fallbackCopy(txt, done) {
+  var ta = document.createElement('textarea');
+  ta.value = txt;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    done();
+  } finally {
+    document.body.removeChild(ta);
+  }
+}
+function copyRecoveryCodes(btn) {
+  var txt = btn.getAttribute('data-codes') || '';
+  var done = function() {
+    var prev = btn.textContent;
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(function() { btn.textContent = prev; btn.classList.remove('copied'); }, 1800);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(function() { fallbackCopy(txt, done); });
+  } else {
+    fallbackCopy(txt, done);
+  }
+}
+</script>
 </body>
 </html>`;
   }

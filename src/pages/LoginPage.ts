@@ -3,8 +3,9 @@ import * as OTPAuth from 'otpauth';
 import type { UserRole } from '@models/types';
 import type { MailpitApi } from '@api/MailpitApi';
 import { STATIC_DATA } from '@data/staticData';
-import { resolveTotpCode } from '@utils/TotpUtil';
+import { extractRecoveryCodesFromPage, resolveTotpCode } from '@utils/TotpUtil';
 import { TotpStore } from '@utils/TotpStore';
+import { RunState } from '@utils/RunState';
 import { BasePage } from './BasePage';
 
 /**
@@ -62,9 +63,14 @@ export class LoginPage extends BasePage {
   async completeLoginWithMailpit(
     email: string,
     role: UserRole,
-    mailpit: MailpitApi
+    mailpit: MailpitApi,
+    opts: { navigateToLogin?: boolean } = {}
   ): Promise<void> {
-    await this.open();
+    if (opts.navigateToLogin ?? true) {
+      await this.open();
+    } else {
+      await expect(this.emailInput()).toBeVisible({ timeout: 15_000 });
+    }
     const requestedAt = new Date().toISOString();
     await this.submitEmail(email);
 
@@ -76,7 +82,10 @@ export class LoginPage extends BasePage {
     const otp = await mailpit.waitForOtp(email, requestedAt);
     await this.enterSixDigitCode(otp);
 
-    const verifyBtn = this.page.getByRole('button', { name: /verify|continue|sign in|login|submit/i }).first();
+    const verifyBtn = this.page
+      .getByRole('button', { name: /verify & login|verify and login|verify|continue|submit/i })
+      .or(this.page.locator('form button[type="submit"]'))
+      .last();
     if (await verifyBtn.isVisible().catch(() => false)) {
       await verifyBtn.click();
     }
@@ -110,6 +119,10 @@ export class LoginPage extends BasePage {
           .getByRole('button', { name: /i've saved them|saved them.*continue/i })
           .first();
         if (await recoveryBtn.isVisible({ timeout: 8_000 }).catch(() => false)) {
+          const recoveryCodes = await extractRecoveryCodesFromPage(this.page);
+          if (recoveryCodes.length > 0) {
+            RunState.recordRecoveryCodes(role, email, recoveryCodes);
+          }
           await recoveryBtn.click();
         }
       } else {
@@ -123,7 +136,12 @@ export class LoginPage extends BasePage {
             }).generate()
           : await resolveTotpCode(role, email);
         await this.enterSixDigitCode(totpCode);
-        await this.page.getByRole('button', { name: /verify|login|sign in|continue/i }).first().click();
+        await this.page
+          .locator('button[type="submit"]')
+          .filter({ hasText: /verify|turn on|enable|login/i })
+          .or(this.page.getByRole('button', { name: /verify & login|turn on 2fa/i }))
+          .last()
+          .click();
       }
     }
 

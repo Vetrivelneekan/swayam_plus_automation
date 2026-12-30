@@ -1,8 +1,77 @@
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import * as OTPAuth from 'otpauth';
+import type { Page } from '@playwright/test';
 import type { UserRole } from '@models/types';
 import { Env } from './EnvUtil';
+
+/**
+ * Extracts displayed 2FA backup/recovery codes from the active onboarding screen
+ * before confirming "I've saved them". Handles grid tiles, <code>/<pre>/<li> lists,
+ * data-URI downloads, and hyphenated/alphanumeric recovery code text blocks.
+ */
+export async function extractRecoveryCodesFromPage(page: Page): Promise<string[]> {
+  const candidates = await page.evaluate(() => {
+    const main = document.querySelector('main') || document.body;
+    if (!main) return { structured: [] as string[], dataHref: '', text: '' };
+
+    const structured: string[] = [];
+    const els = main.querySelectorAll(
+      'code, pre, kbd, li, [data-testid*="recovery" i], [class*="mono" i], [class*="grid" i] > div, [class*="grid" i] > span'
+    );
+    for (const el of Array.from(els)) {
+      if (el.querySelector('button, input, a')) continue;
+      const raw = (el.textContent || '').trim();
+      if (!raw || raw.length > 64) continue;
+      for (const line of raw.split(/[\r\n,\s]+/)) {
+        const cleaned = line.replace(/^\d+[.)]\s*/, '').trim();
+        if (cleaned) structured.push(cleaned);
+      }
+    }
+
+    const dl = main.querySelector('a[download][href^="data:"]') as HTMLAnchorElement | null;
+    const dataHref = dl?.getAttribute('href') || '';
+    const text = (main as HTMLElement).innerText || '';
+    return { structured, dataHref, text };
+  });
+
+  const seen = new Set<string>();
+  const addToken = (tok: string, requireMixedOrHyphen: boolean) => {
+    const clean = tok.trim();
+    if (!clean || clean.length < 7 || clean.length > 24) return;
+    if (/^(20\d{2}|step|code|save|saved|copy|download|recovery|backup)$/i.test(clean)) return;
+    const hasHyphenToken = /^[A-Za-z0-9]{3,8}(?:-[A-Za-z0-9]{3,8})+$/.test(clean) && !/^\d{4}-\d{2}/.test(clean);
+    const hasMixedAlnum = /^(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{8,20}$/.test(clean);
+    const isPlainAlpha = /^[A-Za-z]{8,16}$/.test(clean);
+    if (hasHyphenToken || hasMixedAlnum || (!requireMixedOrHyphen && isPlainAlpha)) {
+      seen.add(clean);
+    }
+  };
+
+  if (candidates.dataHref) {
+    const commaIdx = candidates.dataHref.indexOf(',');
+    if (commaIdx >= 0) {
+      const payload = decodeURIComponent(candidates.dataHref.slice(commaIdx + 1));
+      for (const tok of payload.split(/[\r\n,\s]+/)) {
+        addToken(tok, false);
+      }
+    }
+  }
+
+  for (const tok of candidates.structured) {
+    addToken(tok, false);
+  }
+
+  if (seen.size === 0 && /recovery|backup|saved them|save these codes/i.test(candidates.text)) {
+    const hyphenMatches = candidates.text.match(/\b[A-Za-z0-9]{4,8}-[A-Za-z0-9]{4,8}\b/g) || [];
+    for (const m of hyphenMatches) addToken(m, true);
+
+    const mixedMatches = candidates.text.match(/\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{8,16}\b/g) || [];
+    for (const m of mixedMatches) addToken(m, true);
+  }
+
+  return Array.from(seen);
+}
 
 /**
  * Resolves a 6-digit TOTP authenticator code for mandatory 2FA roles.

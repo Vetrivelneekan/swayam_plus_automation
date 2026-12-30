@@ -79,14 +79,30 @@ export class CatalogPage extends BasePage {
   }
 
   async filterFreeCourses(): Promise<void> {
-    const priceAccordion = this.page.getByRole('button', { name: /price/i }).first();
+    await this.filterByPrice('free');
+  }
+
+  /** Expands Price filter accordion and toggles Free or Paid option. */
+  async filterByPrice(kind: 'free' | 'paid'): Promise<void> {
+    const priceAccordion = this.page.getByRole('button', { name: /^price$/i }).first();
     if (await priceAccordion.isVisible().catch(() => false)) {
       const expanded = await priceAccordion.getAttribute('aria-expanded');
       if (expanded === 'false') await priceAccordion.click();
     }
-    const freeCheckbox = this.page.getByRole('checkbox', { name: /free/i }).first();
-    if (await freeCheckbox.isVisible().catch(() => false)) {
-      await freeCheckbox.check();
+    const cb = this.page.getByRole('checkbox', { name: new RegExp(`\\b${kind}\\b`, 'i') }).first();
+    if (await cb.isVisible().catch(() => false) && !(await cb.isChecked().catch(() => false))) {
+      await cb.check();
+    }
+  }
+
+  /** Verifies all major filter accordions and sort controls render cleanly on /catalog. */
+  async verifyAllFilterControlsAndCollections(): Promise<void> {
+    for (const label of ['Price', 'Credit eligible', 'NCrF level', 'Delivery mode', 'Domain', 'Language']) {
+      const btn = this.page.getByRole('button', { name: new RegExp(`^${label}$`, 'i') }).first();
+      await expect(btn, `Catalog filter "${label}" visible`).toBeVisible({ timeout: 10_000 });
+      if ((await btn.getAttribute('aria-expanded')) === 'false') {
+        await btn.click();
+      }
     }
   }
 

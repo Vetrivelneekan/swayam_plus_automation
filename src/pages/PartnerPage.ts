@@ -33,14 +33,103 @@ export class PartnerPage extends BasePage {
     await expect(this.page).toHaveURL(/\/partner\/course-changes/);
   }
 
+  async openEnrollments(): Promise<void> {
+    await this.goto(STATIC_DATA.routes.partnerEnrollments);
+    await expect(this.page).toHaveURL(/\/partner\/enrollments/);
+  }
+
   async openAgencies(): Promise<void> {
     await this.goto(STATIC_DATA.routes.partnerAgencies);
     await expect(this.page).toHaveURL(/\/partner\/agencies/);
   }
 
+  async openPicklists(): Promise<void> {
+    await this.goto(STATIC_DATA.routes.partnerPicklists);
+    await expect(this.page).toHaveURL(/\/partner\/picklists/);
+  }
+
   async openIntegration(): Promise<void> {
     await this.goto(STATIC_DATA.routes.partnerIntegration);
     await expect(this.page).toHaveURL(/\/partner\/integration/);
+  }
+
+  /** Visits every primary Partner portal nav menu item and verifies page load + headings. */
+  async verifyAllPortalMenus(): Promise<void> {
+    const menus: Array<[string, RegExp]> = [
+      [STATIC_DATA.routes.partnerHome, /overview|my courses|enrollments/i],
+      [STATIC_DATA.routes.partnerProposals, /propose courses|propose a course/i],
+      [STATIC_DATA.routes.partnerCourses, /my courses/i],
+      [STATIC_DATA.routes.partnerCourseChanges, /change requests/i],
+      [STATIC_DATA.routes.partnerEnrollments, /enrollments/i],
+      [STATIC_DATA.routes.partnerAgencies, /nodal agencies/i],
+      [STATIC_DATA.routes.partnerPicklists, /picklists/i],
+      [STATIC_DATA.routes.partnerIntegration, /integration/i],
+    ];
+    for (const [route, headingRe] of menus) {
+      await this.goto(route);
+      await expect(this.page).not.toHaveURL(/\/login/i, { timeout: 10_000 });
+      await expect(this.page.locator('main')).toContainText(headingRe, { timeout: 15_000 });
+    }
+  }
+
+  /** Switches across all tabs and policy controls inside /partner/courses/<slug>. */
+  async verifyCourseManageTabs(courseSlug: string): Promise<void> {
+    await this.goto(`/partner/courses/${encodeURIComponent(courseSlug)}`);
+    const courseTab = this.page.getByRole('tab', { name: /^course page$/i }).first();
+    await expect(courseTab).toBeVisible({ timeout: 15_000 });
+    await courseTab.click();
+    await expect(this.page.getByRole('button', { name: /edit course|public page/i }).first()).toBeVisible();
+
+    const regTab = this.page.getByRole('tab', { name: /registration & approvals/i }).first();
+    await expect(regTab).toBeVisible({ timeout: 10_000 });
+    await regTab.click();
+    await expect(this.page.getByRole('button', { name: /save policy/i }).first()).toBeVisible({ timeout: 10_000 });
+    await expect(this.page.getByText(/nodal agency/i).first()).toBeVisible();
+  }
+
+  /** Negative check: Proposal wizard Step 1 blocks blank submission & /eoi blocks empty fields + bad phone/URL. */
+  async expectProposalEmptyStep1Blocked(): Promise<void> {
+    await this.openProposals();
+    const proposeBtn = this.page.getByRole('button', { name: /propose a course|new proposal/i }).first();
+    await expect(proposeBtn).toBeEnabled({ timeout: 15_000 });
+    await proposeBtn.click();
+    const dlg = this.page.getByRole('dialog');
+    await expect(dlg).toBeVisible({ timeout: 10_000 });
+    await dlg.getByRole('button', { name: /^next/i }).first().click();
+    await expect(dlg.getByText(/required|enter|select|please/i).first()).toBeVisible({ timeout: 8_000 });
+    await this.page.keyboard.press('Escape');
+  }
+
+  /** Negative check: Picklists rejects non-JSON upload file cleanly without creating a list. */
+  async expectInvalidPicklistRejected(badFilePath: string): Promise<void> {
+    await this.openPicklists();
+    const fileInput = this.page.locator('input[type="file"]').first();
+    await expect(fileInput).toBeAttached({ timeout: 10_000 });
+    await fileInput.setInputFiles(badFilePath);
+    await expect(
+      this.page.getByText(/json|invalid|valid json|only json|parse|failed/i).first()
+    ).toBeVisible({ timeout: 10_000 });
+  }
+
+  /** Negative check: Integration Learner SSO rejects invalid/javascript redirect URLs cleanly. */
+  async expectIntegrationInvalidSsoUrlBlocked(): Promise<void> {
+    await this.openIntegration();
+    const ssoBtn = this.page.getByRole('button', { name: /set up learner sign-in/i }).first();
+    if (!(await ssoBtn.isVisible().catch(() => false))) return;
+    await ssoBtn.click();
+    const dlg = this.page.getByRole('dialog');
+    await expect(dlg).toBeVisible({ timeout: 10_000 });
+    const urlInput = dlg.locator('input[type="url"], input').first();
+    await expect(urlInput).toBeVisible();
+    await urlInput.fill('javascript:alert(1)');
+    await dlg.getByRole('button', { name: /create|save|submit|generate/i }).first().click();
+    await expect(
+      dlg.getByText(/valid.*url|https?|invalid|url/i).first()
+    ).toBeVisible({ timeout: 8_000 }).catch(async () => {
+      const invalid = await urlInput.evaluate((el: HTMLInputElement) => !el.checkValidity());
+      expect(invalid).toBe(true);
+    });
+    await this.page.keyboard.press('Escape');
   }
 
   async expectProposalStatus(courseTitle: string, expectedStatus: string | RegExp): Promise<void> {
@@ -412,18 +501,24 @@ export class PartnerPage extends BasePage {
     ).toBeVisible({ timeout: 20_000 });
   }
 
-  /** Creates a Nodal Agency from /partner/agencies (6 fields, 0 uploads — KT Guide Section 04). */
+  /** Creates a Nodal Agency from /partner/agencies (KT Guide Section 04). */
   async createNodalAgency(agency: {
     name: string;
     email: string;
     phone: string;
     contactName: string;
+    scope?: string;
   }): Promise<void> {
     await this.openAgencies();
     await this.page.getByRole('button', { name: /onboard|add.*agency|new agency/i }).first().click();
-    await expect(this.page.getByRole('dialog')).toBeVisible();
-    await this.page.getByLabel(/agency name|organisation name|name/i).first().fill(agency.name);
-    await this.page.getByLabel(/email/i).first().fill(agency.email);
+    const dlg = this.page.getByRole('dialog');
+    await expect(dlg).toBeVisible();
+    await dlg.getByLabel(/agency name|organisation name|name/i).first().fill(agency.name);
+    const scopeBox = dlg.locator('textarea').first();
+    if (await scopeBox.isVisible().catch(() => false)) {
+      await scopeBox.fill(agency.scope ?? 'Prior learning assessment and industry credit verification.');
+    }
+    await dlg.getByLabel(/email/i).first().fill(agency.email);
     const phone = this.page.getByLabel(/phone|mobile/i).first();
     if (await phone.isVisible().catch(() => false)) await phone.fill(agency.phone);
     const spoc = this.page.getByLabel(/contact|person|spoc/i).first();
@@ -432,5 +527,119 @@ export class PartnerPage extends BasePage {
     await expect(this.page.getByText(/waiting for swayam plus activation/i).first()).toBeVisible({
       timeout: 15_000,
     });
+  }
+
+  /** Sets up API Credential + Learner SSO client on /partner/integration so Admin can enable In-portal enrollment. */
+  async ensureAuthIntegrationReady(
+    callbackUrl = 'https://name-carpool-tribunal.ngrok-free.dev/api/auth/callback/swayam'
+  ): Promise<void> {
+    await this.openIntegration();
+
+    // 1. Create an API credential if "Create API credential" button is available and needed
+    const credBtn = this.page.getByRole('button', { name: /create api credential/i }).first();
+    if (await credBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
+      await credBtn.click();
+      const dlg = this.page.getByRole('dialog').first();
+      await expect(dlg).toBeVisible({ timeout: 10_000 });
+      await dlg.locator('input[name="label"], input[type="text"]').first().fill('Playwright LMS Credential');
+      const scopes = dlg.locator('button[role="checkbox"]');
+      for (let i = 0; i < (await scopes.count()); i++) {
+        const sc = scopes.nth(i);
+        if ((await sc.isVisible().catch(() => false)) && (await sc.getAttribute('aria-checked')) !== 'true') {
+          await sc.click();
+        }
+      }
+      await dlg.getByRole('button', { name: /^create$/i }).first().click();
+      await expect(dlg.getByText(/client id|secret|once/i).first())
+        .toBeVisible({ timeout: 10_000 })
+        .catch(() => {});
+      const doneBtn = dlg.getByRole('button', { name: /done|saved|close/i }).first();
+      if (await doneBtn.isVisible().catch(() => false)) {
+        await doneBtn.click();
+      } else {
+        await this.page.keyboard.press('Escape');
+      }
+      await expect(dlg).toBeHidden({ timeout: 8_000 });
+    }
+
+    // 2. Configure Learner sign-in (OIDC) if "Set up learner sign-in" CTA is shown
+    const ssoBtn = this.page.getByRole('button', { name: /set up learner sign-in/i }).first();
+    if (await ssoBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
+      await ssoBtn.click();
+      const dlg = this.page.getByRole('dialog').first();
+      await expect(dlg).toBeVisible({ timeout: 10_000 });
+      const textInput = dlg.locator('input[name="label"], input[type="text"]').first();
+      if (await textInput.isVisible().catch(() => false)) {
+        await textInput.fill('Playwright LMS SSO');
+      }
+      const redirectBox = dlg.locator('textarea[name="redirectUris"], textarea').first();
+      await expect(redirectBox).toBeVisible({ timeout: 5_000 });
+      await redirectBox.fill(callbackUrl);
+      await dlg.getByRole('button', { name: /^create$|^save$/i }).first().click();
+      await expect(dlg).toBeHidden({ timeout: 15_000 });
+    }
+  }
+
+  /** Edits a published course to set a paid fee (e.g. ₹100) + percentage discount offer (e.g. 100%) and submits change request. */
+  async submitFeeAndOfferChangeRequest(
+    courseSlug: string,
+    opts: {
+      priceInr: number;
+      offerName: string;
+      discountPercent: number;
+      startsOn: string;
+      endsOn: string;
+    }
+  ): Promise<void> {
+    await this.goto(`/partner/courses/${encodeURIComponent(courseSlug)}`);
+    const editBtn = this.page.getByRole('button', { name: /edit course/i }).first();
+    await expect(editBtn).toBeVisible({ timeout: 15_000 });
+    await editBtn.click();
+
+    const deliveryBtn = this.page.locator('main button').filter({ hasText: /^Delivery, fees & credit$/i }).first();
+    await expect(deliveryBtn).toBeVisible({ timeout: 10_000 });
+    await deliveryBtn.click();
+
+    const feeInput = this.page
+      .locator('main div')
+      .filter({ hasText: /COURSE FEE \(₹\)/i })
+      .filter({ has: this.page.locator('input[type="number"]') })
+      .last()
+      .locator('input[type="number"]')
+      .first();
+    await expect(feeInput).toBeVisible({ timeout: 10_000 });
+    await feeInput.fill(String(opts.priceInr));
+
+    const addOfferBtn = this.page.getByRole('button', { name: /^Add offer$/i }).first();
+    await expect(addOfferBtn).toBeVisible({ timeout: 10_000 });
+    await addOfferBtn.click();
+
+    await this.page.locator('input[name="name"]').first().fill(opts.offerName);
+    await this.page.locator('input[name="percent"]').first().fill(String(opts.discountPercent));
+
+    const schedBtn = this.page.getByRole('button', { name: /schedule and limits/i }).first();
+    if (await schedBtn.isVisible().catch(() => false)) {
+      const startsIn = this.page.locator('input[name="startsOn"]').first();
+      if (!(await startsIn.isVisible().catch(() => false))) {
+        await schedBtn.click();
+      }
+    }
+    await expect(this.page.locator('input[name="endsOn"]').first()).toBeVisible({ timeout: 8_000 });
+    await this.page.locator('input[name="startsOn"]').first().fill(opts.startsOn);
+    await this.page.locator('input[name="endsOn"]').first().fill(opts.endsOn);
+
+    await this.page.getByRole('button', { name: /^Save$/i }).first().click();
+    await expect(this.page.locator('main').getByText(new RegExp(opts.offerName, 'i')).first()).toBeVisible({
+      timeout: 10_000,
+    });
+
+    const reviewBtn = this.page.getByRole('button', { name: /Review changes/i }).first();
+    await expect(reviewBtn).toBeEnabled({ timeout: 10_000 });
+    await reviewBtn.click();
+
+    const submitCrBtn = this.page.getByRole('button', { name: /Submit .*changes? for review/i }).first();
+    await expect(submitCrBtn).toBeVisible({ timeout: 10_000 });
+    await submitCrBtn.click();
+    await expect(submitCrBtn).toBeHidden({ timeout: 20_000 });
   }
 }

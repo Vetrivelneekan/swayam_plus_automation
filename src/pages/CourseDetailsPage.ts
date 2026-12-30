@@ -14,6 +14,17 @@ export class CourseDetailsPage extends BasePage {
     await expect(this.page.getByText(/\bfree\b/i).first()).toBeVisible();
   }
 
+  /** Switches through all 4 Course Detail tabs verifying section panels render. */
+  async verifyAllCourseDetailTabs(): Promise<void> {
+    for (const tabName of ['About the Course', 'Course Outline', 'Instructor Bio', 'Course Certificate']) {
+      const tab = this.page.getByRole('tab', { name: new RegExp(`^${tabName}$`, 'i') }).first();
+      if (await tab.isVisible().catch(() => false)) {
+        await tab.click();
+        await expect(tab).toHaveAttribute('aria-selected', 'true');
+      }
+    }
+  }
+
   /** Verifies Continue learning / Go to course CTA is visible and returns it. */
   async expectContinueLearningVisible() {
     const launchBtn = this.page
@@ -54,7 +65,32 @@ export class CourseDetailsPage extends BasePage {
     return 'redirect';
   }
 
-  /** Completes the 2-step native free enrollment wizard if not already registered. */
+  /** Polls /courses/<slug> with cache-busting reloads until In-portal enrollment switches CTA into Register form button. */
+  async waitForInPortalRegistrationCta(courseSlugOrUrl: string): Promise<void> {
+    const baseTarget = courseSlugOrUrl.startsWith('/') || /^https?:\/\//i.test(courseSlugOrUrl)
+      ? courseSlugOrUrl.split('?')[0]
+      : `/courses/${encodeURIComponent(courseSlugOrUrl)}`;
+    const nativeBtn = this.page
+      .getByRole('link', { name: /register for free today|register now|enroll/i })
+      .or(this.page.getByRole('button', { name: /register for free today|register now|enroll/i }))
+      .first();
+    await expect
+      .poll(
+        async () => {
+          await this.page.goto(`${baseTarget}?v=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+          await this.page.waitForLoadState('networkidle', { timeout: 4_000 }).catch(() => {});
+          return nativeBtn.isVisible().catch(() => false);
+        },
+        {
+          timeout: 75_000,
+          intervals: [2000, 3000, 4000, 5000],
+          message: `Timed out waiting for Register CTA after enabling In-portal enrollment on ${baseTarget}`,
+        }
+      )
+      .toBe(true);
+  }
+
+  /** Completes the multi-step native enrollment / Registration Form wizard if not already registered. */
   async completeNativeFreeEnrollmentWizard(): Promise<void> {
     await expect(this.page).toHaveURL(/\/register/i, { timeout: 15_000 });
 
@@ -63,27 +99,38 @@ export class CourseDetailsPage extends BasePage {
       return;
     }
 
-    // Step 1 -> Step 2 (Continue)
-    const nextBtn = this.page
-      .getByRole('button', { name: /continue|next|save & continue/i })
+    // Advance step-by-step (Confirm details -> optional custom sections -> Check your answers)
+    const confirmBtn = this.page
+      .getByRole('button', { name: /complete registration|confirm registration|confirm|submit|register/i })
       .first();
-    await expect(nextBtn).toBeVisible({ timeout: 15_000 });
-    await nextBtn.click();
+    const nextBtn = this.page
+      .getByRole('button', { name: /^(?:next|continue|save & continue)$/i })
+      .first();
 
-    // Wait for declaration step checkbox(es) and check all visible required ones
-    const checkboxes = this.page.getByRole('checkbox');
+    for (let step = 0; step < 5; step++) {
+      if (await confirmBtn.isVisible().catch(() => false)) break;
+      if (await nextBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
+        await nextBtn.click();
+        await this.page.waitForLoadState('networkidle', { timeout: 4_000 }).catch(() => {});
+      } else {
+        break;
+      }
+    }
+
+    // Wait for dynamic price calculation ("Getting the price…") and declaration checkboxes
+    await this.page
+      .waitForFunction(() => !/getting the price/i.test(document.body.innerText), { timeout: 12_000 })
+      .catch(() => {});
+    const checkboxes = this.page.locator('main button[role="checkbox"], main input[type="checkbox"]');
     await expect(checkboxes.first()).toBeVisible({ timeout: 15_000 });
     const count = await checkboxes.count();
     for (let i = 0; i < count; i++) {
       const cb = checkboxes.nth(i);
-      if ((await cb.isVisible().catch(() => false)) && !(await cb.isChecked().catch(() => false))) {
-        await cb.check();
+      if (await cb.isVisible().catch(() => false)) {
+        await this.ensureChecked(cb);
       }
     }
 
-    const confirmBtn = this.page
-      .getByRole('button', { name: /complete registration|confirm|submit|register/i })
-      .first();
     await expect(confirmBtn).toBeVisible({ timeout: 15_000 });
     await confirmBtn.click();
 

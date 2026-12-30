@@ -18,6 +18,7 @@ export interface AccountsCache {
   partner?: SavedAccountRef;
   employer?: SavedAccountRef;
   pic?: SavedAccountRef;
+  nodal?: SavedAccountRef;
   learner?: SavedAccountRef;
   lastCourse?: { title: string; slug: string; partnerSlug?: string; updatedAt: string };
   lastInternship?: { title: string; employerSlug?: string; updatedAt: string };
@@ -165,7 +166,7 @@ export class AccountStore {
   }
 
   static saveAccount(
-    role: 'partner' | 'employer' | 'pic' | 'learner',
+    role: 'partner' | 'employer' | 'pic' | 'nodal' | 'learner',
     ref: Omit<SavedAccountRef, 'updatedAt'>
   ): void {
     const cache = this.load();
