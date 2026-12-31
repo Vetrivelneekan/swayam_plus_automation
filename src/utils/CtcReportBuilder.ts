@@ -169,7 +169,16 @@ export function buildCtcCoverageReport(records: CustomTestRecord[]): CtcCoverage
     }
   }
 
-  const items: CtcExecutionResult[] = CATALOG.map((entry) => {
+  const ranProjects = new Set(records.map((r) => r.project).filter(Boolean));
+  const hasCliFilter =
+    process.env.PW_HAS_FILTER === 'true' ||
+    process.argv.some(
+      (a) => /^(-g|--grep|--grep-invert)$/.test(a) || /^--grep(=|-invert=)/.test(a) || /\.spec\.[tj]s$/i.test(a)
+    );
+  const isFullCatalogRun = ranProjects.has('ctc') && !hasCliFilter && records.length >= 75;
+  const scopedCatalog = isFullCatalogRun ? CATALOG : CATALOG.filter((entry) => hits.has(entry.id));
+
+  const items: CtcExecutionResult[] = scopedCatalog.map((entry) => {
     const h = hits.get(entry.id);
     let liveStatus: CtcLiveStatus;
     if (h && h.failedCount > 0) {
@@ -232,6 +241,7 @@ export function buildCtcCoverageReport(records: CustomTestRecord[]): CtcCoverage
   const notRun = items.filter((i) => i.liveStatus === 'not_run').length;
   const executed = passed + failed;
   const automatedCatalog = items.filter((i) => i.automationCategory === 'Automated').length;
+  const modules = isFullCatalogRun ? [...moduleMap.values()] : [...moduleMap.values()].filter((m) => m.total > 0);
 
   return {
     totalCatalog: items.length,
@@ -243,7 +253,7 @@ export function buildCtcCoverageReport(records: CustomTestRecord[]): CtcCoverage
     notRun,
     executed,
     executedPassRate: executed ? Math.round((passed / executed) * 1000) / 10 : 0,
-    modules: [...moduleMap.values()],
+    modules,
     items,
   };
 }
@@ -264,7 +274,7 @@ function statusPill(status: CtcLiveStatus): string {
 }
 
 /** Renders the 305-TC Consolidated Scorecard, Failed CTC Spotlight, 12-Module Table & Interactive Matrix. */
-export function buildCtcHtmlSection(ctc: CtcCoverageSummary): string {
+export function buildCtcHtmlSection(ctc: CtcCoverageSummary, suiteLabelArg?: string): string {
   const failedItems = ctc.items.filter((i) => i.liveStatus === 'failed');
 
   const failedSpotlight = failedItems.length
@@ -343,41 +353,56 @@ export function buildCtcHtmlSection(ctc: CtcCoverageSummary): string {
     })
     .join('');
 
+  if (ctc.totalCatalog === 0) {
+    return '';
+  }
+
+  const isFullCatalog = ctc.totalCatalog === CATALOG.length;
+  const suiteTitle = suiteLabelArg?.trim() || process.env.PW_SUITE_LABEL?.trim() || (isFullCatalog ? 'Consolidated Master QA' : 'Executed Run');
+  const blockedTotal = ctc.externalBlocked + ctc.manualOnly;
+  const tiersInRun = (['Smoke', 'Sanity', 'Regression'] as const).filter((t) => ctc.items.some((i) => i.tier === t));
+  const scorecardHeading = isFullCatalog
+    ? `Consolidated Master QA Scorecard — Out of ${ctc.totalCatalog} Consolidated TCs (1,810+ Source Manual TCs)`
+    : `${escapeHtml(suiteTitle)} — CTC Scorecard (${ctc.totalCatalog} Consolidated TCs in This Run)`;
+  const matrixHeading = isFullCatalog
+    ? `All ${ctc.totalCatalog} Consolidated Test Cases — Filterable Traceability Matrix`
+    : `${escapeHtml(suiteTitle)} — ${ctc.totalCatalog} Executed Consolidated Test Cases`;
+
   return `
   <section class="panel" style="border-top:4px solid #01295c">
-    <h2>Consolidated Master QA Scorecard — Out of ${ctc.totalCatalog} Consolidated TCs (1,810+ Source Manual TCs)</h2>
+    <h2>${scorecardHeading}</h2>
     <div class="cards" style="margin-bottom:12px">
-      <div class="card"><div class="v">${ctc.totalCatalog}</div><div>Total Catalog TCs</div></div>
-      <div class="card"><div class="v">${ctc.automatedCatalog}</div><div>Automatable Scope</div></div>
+      <div class="card"><div class="v">${ctc.totalCatalog}</div><div>${isFullCatalog ? 'Total Catalog TCs' : 'Targeted CTCs (In Run)'}</div></div>
+      ${isFullCatalog ? `<div class="card"><div class="v">${ctc.automatedCatalog}</div><div>Automatable Scope</div></div>` : ''}
       <div class="card ok"><div class="v">${ctc.passed}</div><div>Passed (CTC)</div></div>
       <div class="card err"><div class="v">${ctc.failed}</div><div>Failed (CTC)</div></div>
-      <div class="card"><div class="v" style="color:#b45309">${ctc.externalBlocked + ctc.manualOnly}</div><div>Ext Blocked (${ctc.externalBlocked}) / Manual (${ctc.manualOnly})</div></div>
-      <div class="card"><div class="v" style="color:#64748b">${ctc.notRun}</div><div>Not Run</div></div>
+      ${isFullCatalog || blockedTotal > 0 ? `<div class="card"><div class="v" style="color:#b45309">${blockedTotal}</div><div>Ext Blocked (${ctc.externalBlocked}) / Manual (${ctc.manualOnly})</div></div>` : ''}
+      ${isFullCatalog || ctc.notRun > 0 ? `<div class="card"><div class="v" style="color:#64748b">${ctc.notRun}</div><div>Not Run</div></div>` : ''}
       <div class="card ok"><div class="v">${ctc.executedPassRate.toFixed(1)}%</div><div>Executed Pass % (${ctc.passed}/${ctc.executed || 0})</div></div>
     </div>
     <table>
-      <thead><tr><th>Module (Click row to filter)</th><th>Total</th><th>Automatable</th><th>Passed</th><th>Failed</th><th>Ext / Manual</th><th>Not Run</th><th>Exec Pass %</th></tr></thead>
+      <thead><tr><th>Module (Click row to filter)</th><th>${isFullCatalog ? 'Total' : 'In Run'}</th><th>Automatable</th><th>Passed</th><th>Failed</th><th>Ext / Manual</th><th>Not Run</th><th>Exec Pass %</th></tr></thead>
       <tbody>${moduleRows}</tbody>
     </table>
   </section>
   ${failedSpotlight}
   <section class="panel" id="ctc-matrix-panel">
-    <h2>All ${ctc.totalCatalog} Consolidated Test Cases — Filterable Traceability Matrix</h2>
+    <h2>${matrixHeading}</h2>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
       <button type="button" class="copy-btn ctc-filter" onclick="setCtcStatus('all')">All (${ctc.totalCatalog})</button>
       <button type="button" class="copy-btn ctc-filter" style="background:#b42318" onclick="setCtcStatus('failed')">Failed (${ctc.failed})</button>
       <button type="button" class="copy-btn ctc-filter" style="background:#147a0c" onclick="setCtcStatus('passed')">Passed (${ctc.passed})</button>
-      <button type="button" class="copy-btn ctc-filter" style="background:#b45309" onclick="setCtcStatus('blocked')">Ext / Manual (${ctc.externalBlocked + ctc.manualOnly})</button>
-      <button type="button" class="copy-btn ctc-filter" style="background:#64748b" onclick="setCtcStatus('not_run')">Not Run (${ctc.notRun})</button>
+      ${isFullCatalog || blockedTotal > 0 ? `<button type="button" class="copy-btn ctc-filter" style="background:#b45309" onclick="setCtcStatus('blocked')">Ext / Manual (${blockedTotal})</button>` : ''}
+      ${isFullCatalog || ctc.notRun > 0 ? `<button type="button" class="copy-btn ctc-filter" style="background:#64748b" onclick="setCtcStatus('not_run')">Not Run (${ctc.notRun})</button>` : ''}
       <select id="ctc-mod-filter" onchange="applyCtcFilters()" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">
-        <option value="all">All 12 Modules</option>
+        <option value="all">All ${ctc.modules.length} Modules</option>
         ${ctc.modules.map((m) => `<option value="${escapeHtml(m.module)}">${escapeHtml(m.module)}</option>`).join('')}
       </select>
       <select id="ctc-tier-filter" onchange="applyCtcFilters()" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">
-        <option value="all">All Tiers (Smoke/Sanity/Regression)</option>
-        <option value="Smoke">Smoke</option>
-        <option value="Sanity">Sanity</option>
-        <option value="Regression">Regression</option>
+        <option value="all">${isFullCatalog ? 'All Tiers (Smoke/Sanity/Regression)' : `All Tiers in Run (${tiersInRun.join('/') || 'None'})`}</option>
+        ${tiersInRun.includes('Smoke') ? '<option value="Smoke">Smoke</option>' : ''}
+        ${tiersInRun.includes('Sanity') ? '<option value="Sanity">Sanity</option>' : ''}
+        ${tiersInRun.includes('Regression') ? '<option value="Regression">Regression</option>' : ''}
       </select>
       <input id="ctc-search" type="search" oninput="applyCtcFilters()" placeholder="Search CTC-ID, route, defect, title..." style="flex:1;min-width:220px;padding:5px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px" />
       <span id="ctc-visible-count" class="meta"></span>

@@ -223,7 +223,9 @@ class CustomReporter implements Reporter {
     const writeCustomHtml =
       (process.env.CUSTOM_HTML_REPORT ?? (process.env.CI === 'true' ? 'false' : 'true')).toLowerCase() !== 'false';
     if (writeCustomHtml) {
-      const html = this.buildHtml({ ...summaryPayload, ctcHtml: buildCtcHtmlSection(ctcCoverage) });
+      const ranProjects = [...new Set(this.records.map((r) => r.project).filter(Boolean))];
+      const suiteLabel = process.env.PW_SUITE_LABEL?.trim() || (ranProjects.join(', ') || undefined);
+      const html = this.buildHtml({ ...summaryPayload, ctcHtml: buildCtcHtmlSection(ctcCoverage, suiteLabel) });
       fs.writeFileSync(path.join(this.outputDir, `swayam-summary-${stamp}.html`), html, 'utf8');
       fs.writeFileSync(path.join(this.outputDir, 'swayam-summary-latest.html'), html, 'utf8');
     }
@@ -310,11 +312,14 @@ class CustomReporter implements Reporter {
       })
       .join('\n');
 
+    const suiteProjects = [...new Set(data.tests.map((t) => t.project).filter(Boolean))];
+    const suiteBadge = process.env.PW_SUITE_LABEL?.trim() || (suiteProjects.join(', ') || 'SWAYAM Plus Test Run');
+
     return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>SWAYAM Plus Playwright Checklist Report</title>
+<title>SWAYAM Plus — ${escapeHtml(suiteBadge)} Report</title>
 <style>
   body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #f4f6fa; color: #0f172a; }
   header { background: linear-gradient(135deg, #01295c, #147a0c); color: #fff; padding: 22px 28px; border-bottom: 5px solid #f48c06; }
@@ -353,15 +358,15 @@ class CustomReporter implements Reporter {
 </head>
 <body>
 <header>
-  <h1>SWAYAM Plus — Automation Checklist &amp; Execution Report</h1>
-  <div class="sub">Environment: ${escapeHtml(data.baseUrl)} · Overall: <strong>${escapeHtml(data.overallStatus.toUpperCase())}</strong> · Started: ${escapeHtml(data.startedAt)} · Finished: ${escapeHtml(data.finishedAt)}</div>
+  <h1>SWAYAM Plus — ${escapeHtml(suiteBadge)} Report</h1>
+  <div class="sub">Suite: <strong>${escapeHtml(suiteBadge)}</strong> · Environment: ${escapeHtml(data.baseUrl)} · Overall: <strong>${escapeHtml(data.overallStatus.toUpperCase())}</strong> · Started: ${escapeHtml(data.startedAt)} · Finished: ${escapeHtml(data.finishedAt)}</div>
 </header>
 <div class="wrap">
   <div class="cards">
-    <div class="card"><div class="v">${data.counts.total}</div><div>Total Tests</div></div>
-    <div class="card ok"><div class="v">${data.counts.passed}</div><div>Passed (●)</div></div>
-    <div class="card err"><div class="v">${data.counts.failed}</div><div>Failed (✖)</div></div>
-    <div class="card"><div class="v">${data.counts.skipped}</div><div>Skipped (–)</div></div>
+    <div class="card"><div class="v">${data.counts.total}</div><div>Playwright Tests Run</div></div>
+    <div class="card ok"><div class="v">${data.counts.passed}</div><div>Tests Passed (●)</div></div>
+    <div class="card err"><div class="v">${data.counts.failed}</div><div>Tests Failed (✖)</div></div>
+    <div class="card"><div class="v">${data.counts.skipped}</div><div>Tests Skipped (–)</div></div>
   </div>
   ${accountsHtml}
   ${entitiesHtml}
