@@ -1,8 +1,55 @@
 import path from 'node:path';
-import type { UserRole } from '@models/types';
+import type { SeededCourseRef, UserRole } from '@models/types';
+import { Env } from '@utils/EnvUtil';
 
-/** Business-controlled static constants (Section 9: Test Data Management). */
+/**
+ * Business-controlled static constants & named seeded reference targets
+ * (Section 9: Test Data Management — never scatter hardcoded slugs/names in tests).
+ */
 export const STATIC_DATA = {
+  locale: 'en-IN',
+  uiLanguageCode: 'EN',
+  seeded: {
+    freeCourse: {
+      key: 'freeCourse',
+      title: Env.smokeFreeCourseTitle,
+      priceKind: 'FREE',
+      creditEligible: false,
+    } satisfies SeededCourseRef,
+    paidCourse: {
+      key: 'paidCourse',
+      slug: 'ai-for-auditors-certification-on-audit-of-digital-systems-cads-',
+      priceKind: 'PAID',
+      creditEligible: true,
+    } satisfies SeededCourseRef,
+    paidStandardCourse: {
+      key: 'paidStandardCourse',
+      slug: 'spin-bowling-master-class-by-ashwin',
+      priceKind: 'PAID',
+      creditEligible: true,
+    } satisfies SeededCourseRef,
+    creditEligibleCourse: {
+      key: 'creditEligibleCourse',
+      slug: Env.liveCourseSlug,
+      priceKind: 'FREE',
+      creditEligible: true,
+    } satisfies SeededCourseRef,
+    partnerHostedCourse: {
+      key: 'partnerHostedCourse',
+      slug: Env.liveCourseSlug,
+      priceKind: 'FREE',
+      creditEligible: true,
+    } satisfies SeededCourseRef,
+    closedEnrollmentCourse: {
+      key: 'closedEnrollmentCourse',
+      slug: 'certified-intelligent-data-centre',
+      priceKind: 'PAID',
+      creditEligible: true,
+    } satisfies SeededCourseRef,
+    featuredCollectionSlug: 'ugc-validated-courses',
+    singlePartnerMarqueeSlug: 'gnana-s-courses',
+    internshipTitle: Env.liveInternshipTitle,
+  },
   sectors: [
     'IT & Services',
     'Digital & Emerging Technology',
@@ -86,5 +133,13 @@ export const STATIC_DATA = {
     shortlistApp: /\/api\/v1\/employer\/applications\/[^/]+\/shortlist$/,
     contactReveal: /\/api\/v1\/employer\/applications\/[^/]+\/contact$/,
     appOutcome: /\/api\/v1\/employer\/applications\/[^/]+\/outcome$/,
+    publicDomains: '/api/v1/domains',
+    publicNcrfLevels: '/api/v1/catalog/ncrf-levels',
+    publicFeatures: '/api/v1/features',
+    publicSkillOptions: '/api/v1/refdata/picklists/skills/options',
+    adminPartners: '/api/v1/partner/admin/partners',
+    adminCourses: '/api/v1/catalog/admin/courses',
+    adminUsers: '/api/admin/users',
+    partnerAgencies: '/api/v1/partner/agencies',
   },
 };

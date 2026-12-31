@@ -5,10 +5,13 @@ import { Env } from '@utils/EnvUtil';
 
 /**
  * Base Page Object containing genuinely common page interactions:
+ * - Explicit Locator Priority (12-language SPA with zero app data-testid attributes; tests run in EN):
+ *     1. Role / Accessible Label / Placeholder (`getByRole`, `getByLabel`, `getByPlaceholder`)
+ *     2. Semantic CSS / Attribute (`button[role="checkbox"]`, `a[href^="/courses/"]`)
+ *     3. Visible English text fallback (used last and isolated inside Page Objects)
  * - Header & Footer composition
- * - Radix combobox / switch / ARIA <dialog> helpers (zero hidden <select> traps)
- * - Cache/ISR poll helper after publishing courses or listings
- * - Avoids waitForTimeout() in favor of condition-based Playwright waits.
+ * - Radix combobox / switch / ARIA <dialog> helpers
+ * - Client-rendered SPA data synchronization via `waitForApiData()` (waitForResponse) & `waitForPublishedPage()`
  */
 export class BasePage {
   readonly header: Header;
@@ -29,6 +32,36 @@ export class BasePage {
       .waitFor({ state: 'visible', timeout: timeoutMs })
       .then(() => true)
       .catch(() => false);
+  }
+
+  /**
+   * Standard SPA data synchronization helper (Comment #8):
+   * Waits for the backing `/api/...` network response triggered by `action` so tests
+   * synchronize on actual server data rather than element-only visibility or arbitrary sleeps.
+   */
+  async waitForApiData<T = unknown>(
+    urlOrPattern: string | RegExp,
+    action: () => Promise<void>,
+    options: { method?: string; timeoutMs?: number; parseJson?: boolean } = {}
+  ): Promise<{ status: number; ok: boolean; url: string; data: T | null }> {
+    const timeout = options.timeoutMs ?? 20_000;
+    const expectedMethod = options.method?.toUpperCase();
+    const resPromise = this.page.waitForResponse(
+      (res) => {
+        const url = res.url();
+        const urlMatches = typeof urlOrPattern === 'string' ? url.includes(urlOrPattern) : urlOrPattern.test(url);
+        if (!urlMatches) return false;
+        return expectedMethod ? res.request().method().toUpperCase() === expectedMethod : true;
+      },
+      { timeout }
+    );
+    await action();
+    const res = await resPromise;
+    let data: T | null = null;
+    if (options.parseJson !== false) {
+      data = (await res.json().catch(() => null)) as T | null;
+    }
+    return { status: res.status(), ok: res.ok(), url: res.url(), data };
   }
 
   async expectHeading(name: string | RegExp): Promise<void> {
@@ -99,7 +132,7 @@ export class BasePage {
     if (await cb.isChecked().catch(() => false)) return;
     await cb.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {});
     await cb.check().catch(async () => {
-      await this.page.waitForTimeout(250);
+      await expect(cb).toBeEnabled({ timeout: 5_000 }).catch(() => {});
       if (!(await cb.isChecked().catch(() => false))) await cb.click();
     });
     await expect(cb).toBeChecked({ timeout: 5_000 });

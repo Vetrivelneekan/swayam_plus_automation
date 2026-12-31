@@ -39,7 +39,7 @@ test.describe('Module 03 · Course Discovery, Faceted Filters, GST & Detail Pari
         const opts = page.locator('[role="option"], [role="checkbox"], main label').filter({ hasText: /5\.0|5/i });
         if ((await opts.count()) > 0) await opts.first().click();
       }
-      await page.waitForTimeout(800);
+      await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
       await expect(page.locator('main')).toBeVisible();
     });
   });

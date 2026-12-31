@@ -129,6 +129,22 @@ const SUITES = {
     project: 'ctc-regression',
     requiresAdmin: true,
   },
+  'api-smoke': {
+    label: 'API CONTRACT SMOKE SUITE (Parallel Read-Only Contracts & Auth Boundaries)',
+    project: 'api-smoke',
+    requiresAdmin: false,
+    workers: 2,
+  },
+  api: {
+    label: 'FULL API CONTRACT SUITE (Public, Partner, Admin & Learner Service Contracts)',
+    project: 'api',
+    requiresAdmin: false,
+  },
+  'prod-verify': {
+    label: 'PRODUCTION READ-ONLY VERIFICATION PROFILE (Zero-Write Network Guard)',
+    project: 'prod-verify',
+    requiresAdmin: false,
+  },
 };
 
 function parseCliArgs() {
@@ -242,7 +258,8 @@ async function main() {
   );
 
   const pwCli = path.resolve(process.cwd(), 'node_modules', '@playwright', 'test', 'cli.js');
-  const pwArgs = ['test', `--project=${SUITES[suiteKey].project}`, '--workers=1', '--retries=0'];
+  const workersFlag = `--workers=${SUITES[suiteKey].workers ?? 1}`;
+  const pwArgs = ['test', `--project=${SUITES[suiteKey].project}`, workersFlag, '--retries=0'];
   const grepFlag = process.argv.find((a) => a.startsWith('--grep='));
   if (grepFlag) pwArgs.push(grepFlag);
   const child = spawn(process.execPath, [pwCli, ...pwArgs], {

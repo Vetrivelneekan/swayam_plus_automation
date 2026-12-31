@@ -423,3 +423,54 @@ export function buildCtcHtmlSection(ctc: CtcCoverageSummary): string {
     applyCtcFilters();
   </script>`;
 }
+
+function csvCell(value: unknown): string {
+  const s = String(value ?? '').replace(/\r?\n/g, ' ').trim();
+  return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/**
+ * Generates CSV coverage export across all 305 catalog items (Balaji Comment #7)
+ * for monthly Pravartak test-case traceability reporting.
+ */
+export function buildCtcCoverageCsv(summary: CtcCoverageSummary): string {
+  const header = [
+    'CTC_ID',
+    'Module',
+    'Tier',
+    'Priority',
+    'Polarity',
+    'Automation_Category',
+    'Linked_Defect',
+    'Baseline_Status',
+    'Live_Status',
+    'Matched_Test_Count',
+    'Duration_Ms',
+    'Route',
+    'Title',
+    'Error',
+  ].join(',');
+
+  const lines = summary.items.map((item) =>
+    [
+      item.id,
+      item.module,
+      item.tier,
+      item.priority,
+      item.polarity,
+      item.automationCategory,
+      item.linkedDefect,
+      item.baselineStatus,
+      item.liveStatus,
+      item.matchedTests.length,
+      item.durationMs,
+      item.route,
+      item.title,
+      item.error ?? '',
+    ]
+      .map(csvCell)
+      .join(',')
+  );
+
+  return [header, ...lines].join('\n') + '\n';
+}

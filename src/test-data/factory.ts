@@ -140,9 +140,13 @@ function buildIndianMobile(seed: number, salt: number): string {
   return `9${tail}`;
 }
 
-/** Allocates a clean numeric run code guaranteed not to repeat across runs. */
-export function buildRunCode(): string {
-  return String(AccountStore.nextSequenceCode());
+/**
+ * Allocates a numeric run code guaranteed not to repeat across sequential or parallel workers.
+ * Pass `testInfo.parallelIndex` when running stateless workers concurrently.
+ */
+export function buildRunCode(workerIndex?: number): string {
+  const base = String(AccountStore.nextSequenceCode());
+  return typeof workerIndex === 'number' ? `${workerIndex}${base}` : base;
 }
 
 /** Builds a clean `Test Partner <Institute> <code>` identity with deduplicated name & email. */

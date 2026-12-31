@@ -22,7 +22,7 @@ test.describe('Module 12 · NFR, Navbar Overlap, Escape Trap, Accessibility & Pe
         { width: 796, height: 722 },
       ]) {
         await page.setViewportSize(vp);
-        await page.waitForTimeout(250);
+        await page.waitForFunction((w) => window.innerWidth === w, vp.width, { timeout: 3_000 }).catch(() => {});
         const searchBox = page.locator('header input[type="search"], header input[placeholder*="Search" i]').first();
         if (!(await searchBox.isVisible().catch(() => false))) continue;
         const sBox = await searchBox.boundingBox();
@@ -71,7 +71,6 @@ test.describe('Module 12 · NFR, Navbar Overlap, Escape Trap, Accessibility & Pe
       await expect(page.getByText(/coming soon|hindi|english/i).first()).toBeVisible({ timeout: 5_000 });
 
       await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
       await expect(
         page.getByText(/coming soon/i).first(),
         'Language selector dropdown must close on Escape key (DEF-143)'
@@ -80,7 +79,6 @@ test.describe('Module 12 · NFR, Navbar Overlap, Escape Trap, Accessibility & Pe
       // Outside click check
       await langBtn.click();
       await page.locator('main').click({ position: { x: 20, y: 20 } }).catch(() => {});
-      await page.waitForTimeout(200);
       await expect(page.locator('div.fixed.inset-0')).toHaveCount(0);
     });
   });
@@ -151,18 +149,24 @@ test.describe('Module 12 · NFR, Navbar Overlap, Escape Trap, Accessibility & Pe
       await page.addInitScript(() => {
         const fixed = new Date('2026-09-15T10:00:00Z').valueOf();
         const OrigDate = Date;
-        // @ts-expect-error minimal clock override in test sandbox
-        window.Date = class extends OrigDate {
-          constructor(...args: unknown[]) {
-            // @ts-expect-error forward args
-            super(args.length ? args[0] : fixed);
+        class MockDate extends OrigDate {
+          constructor(value?: string | number | Date) {
+            super(value !== undefined ? value : fixed);
           }
-          static now() {
+          static now(): number {
             return fixed;
           }
-        };
+        }
+        Object.defineProperty(window, 'Date', {
+          value: MockDate,
+          configurable: true,
+          writable: true,
+        });
       });
-      const cidRes = await page.goto('/courses/certified-intelligent-data-centre', { waitUntil: 'domcontentloaded' });
+      const cidRes = await page.goto(
+        `/courses/${encodeURIComponent(STATIC_DATA.seeded.closedEnrollmentCourse.slug!)}`,
+        { waitUntil: 'domcontentloaded' }
+      );
       if ((cidRes?.status() ?? 404) < 400) {
         const cta = page.locator('main button[disabled], main').getByText(/enrollment opens|enrollment closed|closed/i).first();
         await expect(cta).toBeVisible({ timeout: 8_000 });

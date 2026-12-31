@@ -10,6 +10,14 @@ export class PartnerApi extends BaseApi {
     super(request, Env.baseUrl);
   }
 
+  async getAdminPartners(page = 1, limit = 1, status = 'ACTIVE'): Promise<APIResponse> {
+    return this.get(`/api/v1/partner/admin/partners?page=${page}&limit=${limit}&status=${encodeURIComponent(status)}`);
+  }
+
+  async getPartnerAgencies(): Promise<APIResponse> {
+    return this.get('/api/v1/partner/agencies');
+  }
+
   async forwardOverviewVerdict(proposalId: string, payload: Record<string, unknown>): Promise<APIResponse> {
     return this.post(
       `/api/v1/onboarding/admin/proposals/${encodeURIComponent(proposalId)}/overview-verdict`,

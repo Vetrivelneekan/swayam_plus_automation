@@ -1,4 +1,5 @@
 import type { APIRequestContext, APIResponse } from '@playwright/test';
+import { STATIC_DATA } from '@data/staticData';
 import { Env } from '@utils/EnvUtil';
 import { BaseApi } from './BaseApi';
 
@@ -25,5 +26,21 @@ export class DomainApi extends BaseApi {
 
   async checkLogin(): Promise<APIResponse> {
     return this.get('/login');
+  }
+
+  async getDomains(): Promise<APIResponse> {
+    return this.get(STATIC_DATA.apiPatterns.publicDomains);
+  }
+
+  async getNcrfLevels(): Promise<APIResponse> {
+    return this.get(STATIC_DATA.apiPatterns.publicNcrfLevels);
+  }
+
+  async getFeatureFlags(): Promise<APIResponse> {
+    return this.get(STATIC_DATA.apiPatterns.publicFeatures);
+  }
+
+  async getSkillOptions(): Promise<APIResponse> {
+    return this.get(STATIC_DATA.apiPatterns.publicSkillOptions);
   }
 }

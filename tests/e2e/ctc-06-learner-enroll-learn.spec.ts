@@ -166,7 +166,7 @@ test.describe('Module 06 · Learner Enrollment, Profile, Streak, Assessments & C
     browser,
   }, testInfo) => {
     await withAdminPage(browser, testInfo, async (page) => {
-      const cadsSlug = 'ai-for-auditors-certification-on-audit-of-digital-systems-cads-';
+      const cadsSlug = STATIC_DATA.seeded.paidCourse.slug!;
       const res = await page.goto(`/admin/courses/${encodeURIComponent(cadsSlug)}/assessment`, {
         waitUntil: 'domcontentloaded',
       });
@@ -178,7 +178,7 @@ test.describe('Module 06 · Learner Enrollment, Profile, Streak, Assessments & C
         if ((await fromDate.isVisible().catch(() => false)) && (await toDate.isVisible().catch(() => false))) {
           await fromDate.fill('2020-01-01');
           await toDate.fill('2020-01-02');
-          await page.waitForTimeout(1000);
+          await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
           const afterText = await page.locator('main').innerText();
           const afterMatch = afterText.match(/(\d+)\s+registrations?/i)?.[1];
           if (beforeMatch && Number(beforeMatch) > 0 && afterMatch) {

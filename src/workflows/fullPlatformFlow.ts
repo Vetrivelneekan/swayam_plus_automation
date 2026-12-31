@@ -72,7 +72,7 @@ export async function assertCrossRolePortalIsolation(
     const status = res?.status() ?? 200;
     let redirectedAway = !finalPath.startsWith(route);
     if (!redirectedAway && ![401, 403, 404].includes(status)) {
-      await page.waitForTimeout(400);
+      await page.waitForLoadState('networkidle', { timeout: 1_500 }).catch(() => {});
       redirectedAway = !new URL(page.url()).pathname.startsWith(route);
     }
     const isBlockedInDom = redirectedAway || [401, 403, 404].includes(status)

@@ -8,13 +8,14 @@ pipeline {
   }
 
   parameters {
-    choice(name: 'SUITE', choices: ['e2e', 'partner', 'employer', 'learner'], description: 'Endpoint suite to execute')
-    choice(name: 'ENV_NAME', choices: ['preprod', 'staging'], description: 'Target environment')
+    choice(name: 'SUITE', choices: ['ctc:smoke', 'api:smoke', 'ctc', 'ctc:sanity', 'ctc:regression', 'partner', 'employer', 'learner', 'e2e', 'prod:verify'], description: 'Endpoint suite to execute')
+    choice(name: 'ENV_NAME', choices: ['preprod', 'staging', 'production-readonly'], description: 'Target environment')
   }
 
   environment {
     CI = 'true'
     HEADLESS = 'true'
+    CUSTOM_HTML_REPORT = 'false'
     INTERACTIVE_2FA = 'false'
     APP_ENV = "${params.ENV_NAME}"
     WORKERS = '1'
@@ -37,9 +38,16 @@ pipeline {
       }
     }
 
-    stage('Type Check') {
+    stage('Type Check & TC Mapping Audit') {
       steps {
         sh 'npm run typecheck'
+        sh 'npm run tc:audit'
+      }
+    }
+
+    stage('API Contract Smoke') {
+      steps {
+        sh 'npm run api:smoke'
       }
     }
 
@@ -52,14 +60,14 @@ pipeline {
 
   post {
     always {
-      archiveArtifacts artifacts: 'reports/**/*,playwright-report/**/*,test-results/**/*', allowEmptyArchive: true
+      archiveArtifacts artifacts: 'reports/ctc-coverage-latest.csv,reports/ctc-coverage-latest.json,reports/swayam-summary-latest.json,playwright-report/**/*,test-results/**/*', allowEmptyArchive: true
       publishHTML(target: [
         allowMissing: true,
         alwaysLinkToLastBuild: true,
         keepAll: true,
-        reportDir: 'reports',
-        reportFiles: 'swayam-summary-latest.html',
-        reportName: 'SWAYAM Plus Custom QA Report'
+        reportDir: 'playwright-report',
+        reportFiles: 'index.html',
+        reportName: 'SWAYAM Plus Playwright HTML & TC Coverage Report'
       ])
     }
   }

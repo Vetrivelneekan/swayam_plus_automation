@@ -15,6 +15,10 @@ export class CourseApi extends BaseApi {
     return this.get(`/courses/${encodeURIComponent(slug)}`);
   }
 
+  async getAdminCourses(limit = 1): Promise<APIResponse> {
+    return this.get(`/api/v1/catalog/admin/courses?limit=${limit}`);
+  }
+
   async createAdminCourse(payload: Record<string, unknown>): Promise<APIResponse> {
     return this.post('/api/v1/catalog/admin/courses', payload);
   }

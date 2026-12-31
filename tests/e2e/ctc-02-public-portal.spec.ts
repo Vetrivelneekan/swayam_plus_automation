@@ -54,7 +54,9 @@ test.describe('Module 02 · Public Portal, Collections, KPIs, Policies & Contact
     browser,
   }, testInfo) => {
     await withGuestPage(browser, testInfo, async (page) => {
-      const res = await page.goto('/collections/gnana-s-courses', { waitUntil: 'domcontentloaded' });
+      const res = await page.goto(`/collections/${STATIC_DATA.seeded.singlePartnerMarqueeSlug}`, {
+        waitUntil: 'domcontentloaded',
+      });
       if ((res?.status() ?? 404) < 400) {
         const tiles = await page
           .locator('main section, main div')
@@ -130,7 +132,12 @@ test.describe('Module 02 · Public Portal, Collections, KPIs, Policies & Contact
       await page.goto(`${STATIC_DATA.routes.internships}`, { waitUntil: 'networkidle' }).catch(async () => {
         await page.goto(STATIC_DATA.routes.internships, { waitUntil: 'domcontentloaded' });
       });
-      await page.waitForTimeout(1000);
+      await expect(page.locator('main')).toBeVisible({ timeout: 10_000 });
+      await page.waitForFunction(
+        () => Array.from(document.querySelectorAll('main img')).every((i) => (i as HTMLImageElement).complete),
+        undefined,
+        { timeout: 6_000 }
+      ).catch(() => {});
       const brokenImgs = await page.locator('main img').evaluateAll((imgs) =>
         imgs
           .filter((img) => {
@@ -170,7 +177,7 @@ test.describe('Module 02 · Public Portal, Collections, KPIs, Policies & Contact
       await expect(
         page.getByPlaceholder(/ashok kumar/i).or(page.getByLabel(/name of the person/i)).first()
       ).toBeVisible({ timeout: 10_000 });
-      await page.waitForTimeout(800);
+      await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
       expect(failedAssets, 'Partner EOI Step 2 images must load HTTP < 400 (DEF-138)').toEqual([]);
     });
   });

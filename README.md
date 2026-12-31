@@ -1,39 +1,43 @@
 # SWAYAM Plus — Playwright + TypeScript Automation Framework
 
-Clean, modular end-to-end Playwright TypeScript suite covering **Partner Onboarding & Course Publishing**, **Employer Onboarding & Internship Hiring**, **Unified Learner Enrollment & Application**, **ICC Partner LMS SSO**, and **API Auth Boundaries** on SWAYAM Plus Preprod.
+Playwright + TypeScript automation framework aligned with the **SWAYAM Plus Proposed Architecture** (`swayam-plus-architecture-proposed`), covering **3-Pillar End-to-End Journeys** (Partner, Employer, Learner), **305 Consolidated CTC Traceability**, **API Contract Smoke**, and **Zero-Write Production Verification**.
 
-## Endpoints (`package.json`)
+See [SWAYAM_PLUS_ARCHITECTURE_PROPOSED.md](docs/SWAYAM_PLUS_ARCHITECTURE_PROPOSED.md) for the full architecture blueprint, locator/sync rules, storageState lifecycle, dependencies, and TC mapping guide.
 
-- **`npm run e2e`** — **Overall End-to-End Cycle:** API/Guest guards -> Fresh Partner + Course Publish -> Fresh Employer + Internship Publish -> Unified Fresh Learner enrolls in Partner Course till `Continue learning` (+ ICC SSO) & applies to Employer Internship till Shortlisted/Offered.
-- **`npm run partner`** — **Exclusive Partner Journey:** Fresh Partner (`/eoi` -> DD -> MOU -> Onboard -> 2FA) -> Course Proposal -> PIC -> Admin Publish -> Fresh Learner enrolls till `Continue learning` & LMS redirect.
-- **`npm run employer`** — **Exclusive Employer Journey:** Fresh Employer (`/eoi/employer` w/ 4 PDFs -> Onboard -> 2FA) -> Listing -> Admin Publish -> Fresh Learner turns on internships & applies -> PII mask -> Shortlist -> Show contact -> Offered.
-- **`npm run learner`** — **Exclusive Learner Journey:** Guest/OTP/Onboarding validations -> Catalog search & Free enroll till `Continue learning` -> `Turn on internships` + Resume + Apply to Internship.
-- **`npm run auth:admin`** — Refresh Admin session (Mailpit OTP automatic + 2FA prompt when expired).
-- **`npm run typecheck`** — Run `tsc --noEmit`.
+## Key Endpoints (`package.json`)
 
-See [COMMANDS_GUIDE.md](COMMANDS_GUIDE.md) for optional flags (`--headless`, `--no-open`, `--reuse`).
+- **`npm run ctc`** — Full 305-CTC consolidated suite (`01..03` + `ctc-01..12`), producing Playwright HTML report + `reports/ctc-coverage-latest.csv` & `.json`.
+- **`npm run ctc:smoke`** — Consolidated P1 `@smoke` core journeys & critical gates (`26` Playwright tests).
+- **`npm run ctc:sanity`** / **`npm run ctc:regression`** — `@sanity` boundary/RBAC matrix and `@regression` deep checks.
+- **`npm run api:smoke`** / **`npm run api`** — Parallel API contract smoke (`tests/api/smoke/`) and per-role API boundary suites (`tests/api/`).
+- **`npm run prod:verify`** — Read-only production verification profile (`prodReadOnly.fixture.ts` aborts any non-`GET`/`HEAD` write request to `BASE_URL`).
+- **`npm run tc:audit`** — Mandatory TC-ID traceability check verifying every test carries valid `[CTC-...]` IDs and 0 Automated catalog cases are unmapped.
+- **`npm run partner` / `employer` / `learner` / `e2e`** — Pillar-specific and overall closed-loop workflows.
+- **`npm run partners:end-test`** (`--dry-run` supported) — Ends all active synthetic `Test Partner` partnerships via Admin portal to keep Preprod clean.
+- **`npm run auth:admin`** — Interactive Admin OTP + 2FA session capture when expired.
+- **`npm run typecheck`** — Strict TypeScript check (`tsc --noEmit`).
 
-## Structure
+## Architecture Structure
 
 ```text
 swayam_plus_automation/
 ├── src/
-│   ├── api/            # BaseApi, MailpitApi, CourseApi, DomainApi, PartnerApi, InternshipApi
-│   ├── components/     # Header & Footer components
-│   ├── pages/          # Page Objects (Login, Home, Catalog, CourseDetails, Dashboard, Partner, Pic, Employer, Admin)
-│   ├── workflows/      # Reusable Partner/Course, Employer/Internship, Learner/API/ICC orchestration
-│   ├── fixtures/       # app.fixture.ts & auth.fixture.ts (isolated per-role browser contexts)
-│   ├── models/         # TypeScript domain interfaces
-│   ├── utils/          # EnvUtil, AccountStore, TotpUtil, TotpStore, PdfUtil, RunState, CustomReporter
-│   └── test-data/      # staticData.ts & Faker factory.ts
+│   ├── api/                 # BaseApi (assertJsonContract), CourseApi, DomainApi, PartnerApi, InternshipApi, MailpitApi
+│   ├── components/common/   # Header & Footer shared UI components
+│   ├── fixtures/            # app.fixture.ts (DI), auth.fixture.ts (storageState), prodReadOnly.fixture.ts (zero-write)
+│   ├── models/              # course.ts (CourseCardMetadata, PricingGstBreakdown, EnrollmentWindowInfo) & types.ts
+│   ├── pages/               # BasePage (EN locator strategy, waitForApiData, isVisibleWithin) & portal Page Objects
+│   ├── test-data/           # ctcCatalog.json (305 TCs), staticData.ts (named seeded targets), factory.ts
+│   ├── utils/               # DomainAssertions, CleanupRegistry, CustomReporter, CtcReportBuilder, EnvUtil, TotpStore
+│   └── workflows/           # End-to-end orchestration (partner, employer, learner, fullPlatformFlow)
 ├── tests/
-│   └── e2e/
-│       ├── 01-partner-journey.spec.ts
-│       ├── 02-employer-journey.spec.ts
-│       ├── 03-learner-journey.spec.ts
-│       └── 04-overall-e2e.spec.ts
-├── scripts/            # run-checklist.mjs & auth-role-interactive.mjs
+│   ├── setup/               # auth.setup.ts (storageState verification)
+│   ├── api/                 # smoke/, partner/, admin/, learner/ API contract & boundary specs
+│   ├── prod-verify/         # prod-readonly.spec.ts (read-only post-deployment suite)
+│   └── e2e/                 # Core Pillar specs (01..03) + 12 CTC module specs (ctc-01..12) + expanded packs
+├── scripts/                 # run-checklist.mjs, audit-tc-mapping.mjs, end-test-partners.mjs, auth-role-interactive.mjs
+├── docs/                    # SWAYAM_PLUS_ARCHITECTURE_PROPOSED.md, THREE_PILLAR_AUTOMATION_STRATEGY.md
 ├── Jenkinsfile
-├── playwright.config.ts
-└── tsconfig.json
+├── playwright.config.ts     # locale: 'en-IN', timezoneId: 'Asia/Kolkata', project routing
+└── tsconfig.json            # strict TypeScript + @path aliases
 ```

@@ -27,6 +27,10 @@
     "ctc:smoke": "node scripts/run-checklist.mjs --suite=ctc-smoke --headed --slowmo=250",
     "ctc:sanity": "node scripts/run-checklist.mjs --suite=ctc-sanity --headed --slowmo=250",
     "ctc:regression": "node scripts/run-checklist.mjs --suite=ctc-regression --headed --slowmo=250",
+    "api:smoke": "node scripts/run-checklist.mjs --suite=api-smoke --headless --no-open",
+    "api": "node scripts/run-checklist.mjs --suite=api --headless --no-open",
+    "prod:verify": "node scripts/run-checklist.mjs --suite=prod-verify --headless --no-open",
+    "tc:audit": "node scripts/audit-tc-mapping.mjs",
     "auth:admin": "node scripts/auth-role-interactive.mjs admin",
     "partners:end-test": "node scripts/end-test-partners.mjs",
     "typecheck": "tsc --noEmit"

@@ -1,3 +1,5 @@
+export * from './course';
+
 export type UserRole =
   | 'learner'
   | 'partner'

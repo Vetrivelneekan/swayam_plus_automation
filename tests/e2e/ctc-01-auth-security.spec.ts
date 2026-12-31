@@ -101,8 +101,11 @@ test.describe('Module 01 · Auth, OTP, 2FA, RBAC & App Security', () => {
           .or(page.getByRole('button', { name: /log ?out|sign out/i }))
           .first();
         if (await logoutItem.isVisible({ timeout: 4_000 }).catch(() => false)) {
-          await logoutItem.click();
-          await page.waitForTimeout(500);
+          await Promise.all([
+            page.waitForResponse((r) => /logout|signout/i.test(r.url()) && r.request().method() === 'POST', { timeout: 6_000 }).catch(() => null),
+            logoutItem.click(),
+          ]);
+          await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
           await page.goto(STATIC_DATA.routes.dashboard, { waitUntil: 'domcontentloaded' });
           await expect(page).toHaveURL(/\/login/i, { timeout: 15_000 });
         }

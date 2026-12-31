@@ -10,6 +10,10 @@ export class InternshipApi extends BaseApi {
     super(request, Env.baseUrl);
   }
 
+  async getLearnerApplications(): Promise<APIResponse> {
+    return this.get('/api/v1/internships/me/applications');
+  }
+
   async approveListing(listingId: string): Promise<APIResponse> {
     return this.post(`/api/admin/internships/listings/${encodeURIComponent(listingId)}/approve`);
   }

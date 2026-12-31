@@ -239,8 +239,11 @@ export async function performOtpAndTotpLogin(
         .getByRole('button', { name: /turn on|verify & login|verify|continue|sign in|enable/i })
         .first();
       await submitTotp.click();
-      await page.waitForTimeout(1500);
       const cont = page.getByRole('button', { name: /i've saved them|saved them|continue|done|saved|proceed/i }).first();
+      await Promise.race([
+        page.waitForURL((u) => !/\/login/i.test(u.toString()), { timeout: 6_000 }),
+        cont.waitFor({ state: 'visible', timeout: 6_000 }),
+      ]).catch(() => {});
       if (/\/login/i.test(page.url()) && (await cont.isVisible().catch(() => false))) {
         const recoveryCodes = await extractRecoveryCodesFromPage(page);
         if (recoveryCodes.length > 0) {

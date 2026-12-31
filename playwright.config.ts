@@ -57,6 +57,9 @@ export default defineConfig({
   use: {
     baseURL,
     headless,
+    // Explicit EN locale guarantee for the 12-language SPA (Balaji Comment #2)
+    locale: 'en-IN',
+    timezoneId: 'Asia/Kolkata',
     ...(browserChannel ? { channel: browserChannel } : {}),
     ...(launchOptions ? { launchOptions } : {}),
     // Headless uses 1920x1080; headed uses viewport: null + --start-maximized to fit any window resize
@@ -232,6 +235,34 @@ export default defineConfig({
       testMatch: /tests\/e2e\/0[5-8]-.*\.spec\.ts/,
       fullyParallel: false,
       timeout: 300_000,
+      use: desktopProjectUse,
+    },
+    {
+      name: 'setup',
+      testMatch: /tests\/setup\/auth\.setup\.ts/,
+      fullyParallel: false,
+      timeout: 120_000,
+      use: desktopProjectUse,
+    },
+    {
+      name: 'api-smoke',
+      testMatch: /tests\/api\/smoke\/.*\.spec\.ts/,
+      fullyParallel: true,
+      timeout: 60_000,
+      use: desktopProjectUse,
+    },
+    {
+      name: 'api',
+      testMatch: /tests\/api\/.*\.spec\.ts/,
+      fullyParallel: false,
+      timeout: 90_000,
+      use: desktopProjectUse,
+    },
+    {
+      name: 'prod-verify',
+      testMatch: /tests\/prod-verify\/.*\.spec\.ts/,
+      fullyParallel: false,
+      timeout: 120_000,
       use: desktopProjectUse,
     },
   ],

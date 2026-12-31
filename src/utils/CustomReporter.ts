@@ -172,7 +172,7 @@ class CustomReporter implements Reporter {
   async onEnd(result: FullResult): Promise<void> {
     // Do not overwrite the latest run report when Playwright only lists tests (`--list`).
     if (this.records.length === 0) return;
-    const { buildCtcCoverageReport, buildCtcHtmlSection } = await import('./CtcReportBuilder');
+    const { buildCtcCoverageCsv, buildCtcCoverageReport, buildCtcHtmlSection } = await import('./CtcReportBuilder');
     const ctcCoverage = buildCtcCoverageReport(this.records);
     const finishedAt = new Date().toISOString();
     const counts = {
@@ -208,9 +208,25 @@ class CustomReporter implements Reporter {
     fs.writeFileSync(path.join(this.outputDir, `swayam-summary-${stamp}.json`), JSON.stringify(summaryPayload, null, 2));
     fs.writeFileSync(path.join(this.outputDir, 'swayam-summary-latest.json'), JSON.stringify(summaryPayload, null, 2));
 
-    const html = this.buildHtml({ ...summaryPayload, ctcHtml: buildCtcHtmlSection(ctcCoverage) });
-    fs.writeFileSync(path.join(this.outputDir, `swayam-summary-${stamp}.html`), html, 'utf8');
-    fs.writeFileSync(path.join(this.outputDir, 'swayam-summary-latest.html'), html, 'utf8');
+    // Mandatory TC ID Coverage Exports for monthly Pravartak traceability reporting (Balaji Comment #7)
+    fs.writeFileSync(
+      path.join(this.outputDir, 'ctc-coverage-latest.json'),
+      JSON.stringify(ctcCoverage, null, 2),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(this.outputDir, 'ctc-coverage-latest.csv'),
+      buildCtcCoverageCsv(ctcCoverage),
+      'utf8'
+    );
+
+    const writeCustomHtml =
+      (process.env.CUSTOM_HTML_REPORT ?? (process.env.CI === 'true' ? 'false' : 'true')).toLowerCase() !== 'false';
+    if (writeCustomHtml) {
+      const html = this.buildHtml({ ...summaryPayload, ctcHtml: buildCtcHtmlSection(ctcCoverage) });
+      fs.writeFileSync(path.join(this.outputDir, `swayam-summary-${stamp}.html`), html, 'utf8');
+      fs.writeFileSync(path.join(this.outputDir, 'swayam-summary-latest.html'), html, 'utf8');
+    }
 
     if (this.liveMode) {
       console.log(`\n${ANSI.bold}${ANSI.cyan}════════════════════════════════════════════════════════════════════${ANSI.reset}`);
@@ -230,7 +246,10 @@ class CustomReporter implements Reporter {
         const failedIds = ctcCoverage.items.filter((i) => i.liveStatus === 'failed').map((i) => i.id);
         console.log(`  ${ANSI.red}Failed CTC IDs:${ANSI.reset} ${failedIds.join(', ')}`);
       }
-      console.log(`  HTML Report: ${ANSI.bold}${path.join(this.outputDir, 'swayam-summary-latest.html')}${ANSI.reset}`);
+      console.log(`  TC Coverage CSV: ${ANSI.bold}${path.join(this.outputDir, 'ctc-coverage-latest.csv')}${ANSI.reset}`);
+      if (writeCustomHtml) {
+        console.log(`  HTML Report: ${ANSI.bold}${path.join(this.outputDir, 'swayam-summary-latest.html')}${ANSI.reset}`);
+      }
       console.log(`${ANSI.bold}${ANSI.cyan}════════════════════════════════════════════════════════════════════${ANSI.reset}\n`);
     }
   }
