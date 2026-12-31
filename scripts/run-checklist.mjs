@@ -249,7 +249,7 @@ async function main() {
     WORKERS: '1',
     RETRIES: '0',
     DEFAULT_TIMEOUT_MS: '300000',
-    INTERACTIVE_2FA: process.env.INTERACTIVE_2FA ?? 'true',
+    INTERACTIVE_2FA: process.env.INTERACTIVE_2FA ?? (cli.suite.startsWith('ctc') ? 'false' : 'true'),
   };
 
   console.log(`\nStarting: ${SUITES[suiteKey].label}`);

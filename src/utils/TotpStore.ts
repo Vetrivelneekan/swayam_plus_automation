@@ -36,8 +36,8 @@ export class TotpStore {
 
   static get(role: UserRole, email?: string): string {
     const data = this.load();
-    if (email && data.byEmail?.[email.toLowerCase()]) {
-      return data.byEmail[email.toLowerCase()]!;
+    if (email) {
+      return data.byEmail?.[email.toLowerCase()] ?? '';
     }
     return data.byRole?.[role] ?? '';
   }

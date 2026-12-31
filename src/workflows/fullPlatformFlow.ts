@@ -14,6 +14,8 @@ import { STATIC_DATA } from '@data/staticData';
 import { AccountStore } from '@utils/AccountStore';
 import { Env } from '@utils/EnvUtil';
 import { TotpStore } from '@utils/TotpStore';
+import { ensureEmployerReady } from './employerInternshipFlow';
+import { ensurePartnerAndPicReady } from './partnerCourseFlow';
 
 /** Resolves the preferred reusable email for a non-admin role from AccountStore, TotpStore, or .env. */
 export function resolveReusableEmail(role: Exclude<UserRole, 'admin'>): string {
@@ -48,11 +50,31 @@ export async function openLiveRoleContext(
   probeRoute: string,
   mailpit: MailpitApi
 ): Promise<{ context: BrowserContext; page: Page; email: string }> {
-  const email = resolveReusableEmail(role);
+  let email = resolveReusableEmail(role);
   if (!email) {
     throw new Error(`No cached or static email available for role "${role}".`);
   }
-  const state = await ensureLiveRoleSession(browser, role, email, probeRoute, mailpit);
+
+  let state = await ensureLiveRoleSession(browser, role, email, probeRoute, mailpit);
+  if (state === 'missing' && isSavedAuthValid('admin')) {
+    if (role === 'partner') {
+      const info = await ensurePartnerAndPicReady(browser, mailpit, true);
+      email = info.partnerEmail;
+      state = await ensureLiveRoleSession(browser, 'partner', email, probeRoute, mailpit);
+    } else if (role === 'pic') {
+      const info = await ensurePartnerAndPicReady(browser, mailpit, true);
+      email = info.picEmail;
+      state = await ensureLiveRoleSession(browser, 'pic', email, probeRoute, mailpit);
+    } else if (role === 'employer') {
+      const info = await ensureEmployerReady(browser, mailpit, true);
+      email = info.employerEmail;
+      state = await ensureLiveRoleSession(browser, 'employer', email, probeRoute, mailpit);
+    } else if (role === 'nodal') {
+      email = await ensureLiveNodalAccount(browser, mailpit);
+      state = 'reused';
+    }
+  }
+
   if (state === 'missing') {
     throw new Error(`Unable to establish live session for role "${role}" (${Env.maskEmail(email)}).`);
   }
