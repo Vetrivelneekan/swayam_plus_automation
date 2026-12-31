@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { Header } from '@components/common/Header';
 import { Footer } from '@components/common/Footer';
 import { Env } from '@utils/EnvUtil';
@@ -24,6 +24,20 @@ export class BasePage {
 
   async goto(route: string): Promise<void> {
     await this.page.goto(route, { waitUntil: 'domcontentloaded' });
+  }
+
+  /** Navigates safely, recovering from transient SPA redirect/hydration `net::ERR_ABORTED` races. */
+  async gotoSafe(route: string, timeoutMs = 30_000): Promise<Response | null> {
+    try {
+      return await this.page.goto(route, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/ERR_ABORTED|interrupted by another navigation/i.test(msg)) {
+        throw err;
+      }
+      await this.page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => {});
+      return this.page.goto(route, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch(() => null);
+    }
   }
 
   /** Reliable replacement for Playwright's deprecated locator.isVisible({ timeout }) which returns immediately. */
@@ -111,7 +125,7 @@ export class BasePage {
     await expect
       .poll(
         async () => {
-          const response = await this.page.goto(route, { waitUntil: 'domcontentloaded' });
+          const response = await this.gotoSafe(route);
           if (!response || response.status() >= 400) return false;
           const text = (await this.page.textContent('body')) ?? '';
           return typeof expectedText === 'string'

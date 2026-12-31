@@ -167,6 +167,59 @@ export async function createOrReuseLearnerSession(
 }
 
 /**
+ * Logs out cleanly (when menu is visible), wipes browser cookies/localStorage/sessionStorage
+ * to clear cached partner/course entitlement state, and re-authenticates via Mailpit OTP.
+ */
+export async function resetLearnerSessionAndRelogin(
+  context: import('@playwright/test').BrowserContext,
+  page: Page,
+  email: string,
+  mailpit: MailpitApi
+): Promise<void> {
+  const avatarBtn = page.locator('header button[aria-haspopup]').last();
+  if (await avatarBtn.isVisible().catch(() => false)) {
+    await avatarBtn.click().catch(() => {});
+    const outBtn = page
+      .getByRole('menuitem', { name: /log ?out|sign out/i })
+      .or(page.getByRole('button', { name: /log ?out|sign out/i }))
+      .first();
+    if (await outBtn.isVisible().catch(() => false)) {
+      await Promise.all([
+        page.waitForResponse((r) => /logout|signout/i.test(r.url()) && r.request().method() === 'POST', { timeout: 6_000 }).catch(() => null),
+        outBtn.click().catch(() => {}),
+      ]);
+      await page.waitForTimeout(800);
+    } else {
+      await page.keyboard.press('Escape').catch(() => {});
+    }
+  }
+
+  await context.clearCookies();
+  await page
+    .evaluate(() => {
+      try {
+        localStorage.clear();
+      } catch {
+        // Ignore storage errors if origin is not active
+      }
+      try {
+        sessionStorage.clear();
+      } catch {
+        // Ignore storage errors if origin is not active
+      }
+    })
+    .catch(() => {});
+  await page.goto('about:blank').catch(() => {});
+
+  const login = new LoginPage(page);
+  await login.completeLoginWithMailpit(email, 'learner', mailpit);
+
+  const learnerAuthPath = STATIC_DATA.authFile('learner');
+  fs.mkdirSync(path.dirname(learnerAuthPath), { recursive: true });
+  await context.storageState({ path: learnerAuthPath }).catch(() => {});
+}
+
+/**
  * Learner verifies Homepage -> searches /catalog + applies Free filter -> opens published Free course ->
  * completes 2-step native enrollment -> confirms in /dashboard -> returns to /courses/<slug>,
  * confirms NO duplicate enroll button and asserts Continue learning button IS visible & redirects to Partner LMS.

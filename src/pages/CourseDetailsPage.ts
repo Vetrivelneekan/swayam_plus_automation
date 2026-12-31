@@ -1,9 +1,39 @@
 import { expect, type Page } from '@playwright/test';
 import { BasePage } from './BasePage';
 
+export interface InPortalWaitOptions {
+  /** Total wait budget after enabling In-portal enrollment (default 300_000ms = 5m for >=3m cache TTL). */
+  timeoutMs?: number;
+  /** Wait duration between checks in ms (default 30_000ms = 30s). */
+  intervalMs?: number;
+  /** Session logout/clear/re-login callback used when cached CTA persists across reloads. */
+  resetSessionAndRelogin?: () => Promise<void>;
+}
+
 export class CourseDetailsPage extends BasePage {
   constructor(page: Page) {
     super(page);
+  }
+
+  private nativeRegistrationCta() {
+    return this.page
+      .locator('main')
+      .getByRole('link', { name: /register for free today|register now|register for|^register$|\benroll\b/i })
+      .or(
+        this.page
+          .locator('main')
+          .getByRole('button', { name: /register for free today|register now|register for|^register$|\benroll\b/i })
+      )
+      .first();
+  }
+
+  async openWithCacheBust(courseSlugOrUrl: string): Promise<void> {
+    const baseTarget =
+      courseSlugOrUrl.startsWith('/') || /^https?:\/\//i.test(courseSlugOrUrl)
+        ? courseSlugOrUrl.split('?')[0]
+        : `/courses/${encodeURIComponent(courseSlugOrUrl)}`;
+    await this.gotoSafe(`${baseTarget}?v=${Date.now()}`);
+    await this.page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
   }
 
   async expectCourseTitle(title: string | RegExp): Promise<void> {
@@ -39,20 +69,19 @@ export class CourseDetailsPage extends BasePage {
   async expectAlreadyEnrolledState(): Promise<void> {
     await this.expectContinueLearningVisible();
     const regBtn = this.page
-      .getByRole('link', { name: /register for free today/i })
-      .or(this.page.getByRole('button', { name: /register for free today/i }));
+      .locator('main')
+      .getByRole('link', { name: /register for free today|register now/i })
+      .or(this.page.locator('main').getByRole('button', { name: /register for free today|register now/i }));
     await expect(regBtn).toHaveCount(0);
   }
 
   async clickPrimaryEnrollmentCta(): Promise<'native' | 'redirect'> {
-    const nativeBtn = this.page
-      .getByRole('link', { name: /register for free today|register now|enroll/i })
-      .or(this.page.getByRole('button', { name: /register for free today|register now|enroll/i }))
-      .first();
+    const nativeBtn = this.nativeRegistrationCta();
 
     const redirectCta = this.page
+      .locator('main')
       .getByRole('link', { name: /go to course|continue learning/i })
-      .or(this.page.getByRole('button', { name: /go to course|continue learning/i }))
+      .or(this.page.locator('main').getByRole('button', { name: /go to course|continue learning/i }))
       .first();
 
     // Auto-wait for either CTA to hydrate instead of calling isVisible() immediately
@@ -74,29 +103,44 @@ export class CourseDetailsPage extends BasePage {
     return 'redirect';
   }
 
-  /** Polls /courses/<slug> with cache-busting reloads until In-portal enrollment switches CTA into Register form button. */
-  async waitForInPortalRegistrationCta(courseSlugOrUrl: string): Promise<void> {
-    const baseTarget = courseSlugOrUrl.startsWith('/') || /^https?:\/\//i.test(courseSlugOrUrl)
-      ? courseSlugOrUrl.split('?')[0]
-      : `/courses/${encodeURIComponent(courseSlugOrUrl)}`;
-    const nativeBtn = this.page
-      .getByRole('link', { name: /register for free today|register now|enroll/i })
-      .or(this.page.getByRole('button', { name: /register for free today|register now|enroll/i }))
-      .first();
-    await expect
-      .poll(
-        async () => {
-          await this.page.goto(`${baseTarget}?v=${Date.now()}`, { waitUntil: 'domcontentloaded' });
-          await this.page.waitForLoadState('networkidle', { timeout: 4_000 }).catch(() => {});
-          return nativeBtn.isVisible().catch(() => false);
-        },
-        {
-          timeout: 75_000,
-          intervals: [2000, 3000, 4000, 5000],
-          message: `Timed out waiting for Register CTA after enabling In-portal enrollment on ${baseTarget}`,
-        }
-      )
-      .toBe(true);
+  /**
+   * Polls /courses/<slug> every 30s (up to 5m for >=3m In-portal cache propagation),
+   * clearing & re-authenticating session periodically if cached CTA persists.
+   */
+  async waitForInPortalRegistrationCta(
+    courseSlugOrUrl: string,
+    options: InPortalWaitOptions = {}
+  ): Promise<void> {
+    const intervalMs = options.intervalMs ?? 30_000;
+    const timeoutMs = options.timeoutMs ?? 300_000;
+    const nativeBtn = this.nativeRegistrationCta();
+    const reloginCycles = new Set([2, 6, 8, 10]); // 60s, 180s (3m), 240s (4m), 300s (5m)
+
+    await this.openWithCacheBust(courseSlugOrUrl);
+    if (await nativeBtn.isVisible().catch(() => false)) {
+      return;
+    }
+
+    const deadline = Date.now() + timeoutMs;
+    let cycle = 0;
+    while (Date.now() < deadline) {
+      cycle += 1;
+      const waitMs = Math.min(intervalMs, Math.max(1_000, deadline - Date.now()));
+      await this.page.waitForTimeout(waitMs);
+
+      if (options.resetSessionAndRelogin && reloginCycles.has(cycle)) {
+        await options.resetSessionAndRelogin();
+      }
+
+      await this.openWithCacheBust(courseSlugOrUrl);
+      if (await nativeBtn.isVisible().catch(() => false)) {
+        return;
+      }
+    }
+
+    throw new Error(
+      `Timed out after ${Math.round(timeoutMs / 1000)}s waiting for Register CTA after enabling In-portal enrollment on ${courseSlugOrUrl}`
+    );
   }
 
   /** Completes the multi-step native enrollment / Registration Form wizard if not already registered. */

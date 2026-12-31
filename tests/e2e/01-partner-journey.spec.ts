@@ -14,7 +14,10 @@ import {
   type PartnerSessionInfo,
   type PublishedCourseInfo,
 } from '@workflows/partnerCourseFlow';
-import { createOrReuseLearnerSession } from '@workflows/learnerJourneyFlow';
+import {
+  createOrReuseLearnerSession,
+  resetLearnerSessionAndRelogin,
+} from '@workflows/learnerJourneyFlow';
 
 /**
  * Exclusive Partner Journey Endpoint (`npm run partner`):
@@ -89,8 +92,9 @@ test.describe.serial('E2E · Exclusive Partner -> Course -> ₹100/100% Offer ->
     browser,
     request,
   }) => {
+    test.setTimeout(540_000);
     const mailpit = new MailpitApi(request);
-    const { context, page } = await createOrReuseLearnerSession(browser, mailpit, {
+    const { context, page, learner } = await createOrReuseLearnerSession(browser, mailpit, {
       prefix: 'test.partner.learner',
     });
     const catalog = new CatalogPage(page);
@@ -122,8 +126,12 @@ test.describe.serial('E2E · Exclusive Partner -> Course -> ₹100/100% Offer ->
         }
       });
 
-      await test.step('3. Refresh course page -> verify CTA converts into Registration Form button', async () => {
-        await details.waitForInPortalRegistrationCta(courseRoute);
+      await test.step('3. Refresh / reset session every 30s (up to 5m) -> verify CTA converts into Register Now button', async () => {
+        await details.waitForInPortalRegistrationCta(courseRoute, {
+          intervalMs: 30_000,
+          timeoutMs: 300_000,
+          resetSessionAndRelogin: () => resetLearnerSessionAndRelogin(context, page, learner.email, mailpit),
+        });
       });
 
       await test.step('4. Register via Registration Form (₹100 − 100% = ₹0) -> verify Continue learning CTA & click to launch', async () => {
@@ -132,7 +140,7 @@ test.describe.serial('E2E · Exclusive Partner -> Course -> ₹100/100% Offer ->
         await details.completeNativeFreeEnrollmentWizard();
         await dashboard.expectCourseInDashboard(publishedCourse.proposal.title);
 
-        await page.goto(`${courseRoute}?v=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+        await details.openWithCacheBust(courseRoute);
         await details.expectAlreadyEnrolledState();
 
         const redirectUrl = await details.clickContinueLearningAndVerifyRedirect(/^https?:\/\//i);
